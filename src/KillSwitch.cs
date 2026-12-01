@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Hydra
@@ -128,14 +129,11 @@ namespace Hydra
 
         internal static int Enable(List<string> exePaths, List<string> ips, TunAddresses addresses, Action<string> log)
         {
-            string LocalV4 = addresses.BlockedIPv4;
-            string LocalV6 = addresses.BlockedIPv6;
-            Disable(null);
-            int n = 0;
+            var rules = new List<object>();
             foreach (var exe in exePaths)
             {
-                n += Add("program=\"" + exe + "\" localip=" + LocalV4, log);
-                n += Add("program=\"" + exe + "\" localip=" + LocalV6, log);
+                rules.Add(new { local = addresses.BlockedIPv4, program = exe });
+                rules.Add(new { local = addresses.BlockedIPv6, program = exe });
             }
             // Адреса сервисов: блок для всех программ, если трафик идёт не через TUN
             for (int i = 0; i < ips.Count; i += 50)
@@ -143,24 +141,47 @@ namespace Hydra
                 var chunk = ips.GetRange(i, Math.Min(50, ips.Count - i));
                 var v4 = chunk.FindAll(a => !a.Contains(":"));
                 var v6 = chunk.FindAll(a => a.Contains(":"));
-                if (v4.Count > 0) n += Add("remoteip=" + string.Join(",", v4.ToArray()) + " localip=" + LocalV4, log);
-                if (v6.Count > 0) n += Add("remoteip=" + string.Join(",", v6.ToArray()) + " localip=" + LocalV6, log);
+                if (v4.Count > 0) rules.Add(new { local = addresses.BlockedIPv4, remote = v4 });
+                if (v6.Count > 0) rules.Add(new { local = addresses.BlockedIPv6, remote = v6 });
             }
-            return n;
+            string file = Path.Combine(AppPaths.RunDir, "firewall-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                File.WriteAllText(file, Json.Serialize(rules), Encoding.UTF8);
+                ApplyRules(file);
+                return rules.Count;
+            }
+            finally { File.Delete(file); }
         }
 
-        static int Add(string spec, Action<string> log)
+        // Snapshot rule objects (including the old netsh format). A failed or
+        // interrupted installation leaves the previous generation protecting traffic.
+        internal const string ReplaceRules = @"
+$old = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq 'Hydra KillSwitch')
+foreach ($rule in $rules) {
+    $argsForRule = @{DisplayName='Hydra KillSwitch'; PolicyStore='PersistentStore'; Direction='Outbound'; Action='Block'; Profile='Any'; LocalAddress=($rule.local -split ',')}
+    if ($rule.program) { $argsForRule.Program = $rule.program }
+    if ($rule.remote) { $argsForRule.RemoteAddress = [string[]]$rule.remote }
+    New-NetFirewallRule @argsForRule | Out-Null
+}
+foreach ($prior in $old) { Remove-NetFirewallRule -InputObject $prior -Confirm:$false }
+";
+
+        static void ApplyRules(string file)
         {
+            string input = file == null ? "$rules = @()" :
+                "$rules = Get-Content -Raw -Encoding UTF8 -LiteralPath '" + file.Replace("'", "''") + "' | ConvertFrom-Json";
+            string script = "$ErrorActionPreference='Stop'\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\ntry {\n" + input +
+                "\n" + ReplaceRules + "\n} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
             string outp;
-            int code = Proc.Run("netsh.exe", "advfirewall firewall add rule name=\"" + RuleName + "\" dir=out action=block enable=yes profile=any " + spec, out outp, 15000);
-            if (code != 0) { if (log != null) log(I18n.L("Kill switch: не удалось добавить правило (") + spec + "): " + outp.Trim()); return 0; }
-            return 1;
+            if (Proc.Run("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + encoded, out outp, 90000) != 0)
+                throw new IOException(I18n.L("Не удалось применить правила брандмауэра.") + " " + outp.Trim());
         }
 
         public static void Disable(Action<string> log)
         {
-            string outp;
-            Proc.Run("netsh.exe", "advfirewall firewall delete rule name=\"" + RuleName + "\"", out outp, 15000);
+            ApplyRules(null);
             if (log != null) log(I18n.L("Kill switch снят: правила брандмауэра удалены."));
         }
 

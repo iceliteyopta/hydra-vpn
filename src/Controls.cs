@@ -203,6 +203,8 @@ namespace Hydra
 
         public void SetSilently(bool v) { isOn = v; pos = v ? 1 : 0; Invalidate(); }
 
+        protected override void Dispose(bool disposing) { if (disposing) anim.Dispose(); base.Dispose(disposing); }
+
         protected override void OnClick(EventArgs e) { Checked = !Checked; base.OnClick(e); }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -243,7 +245,7 @@ namespace Hydra
             Size = new Size(230, 230);
             Cursor = Cursors.Hand;
             anim.Tick += (s, e) => Step();
-            anim.Start();
+            VisibleChanged += (s, e) => { if (Visible) Kick(); else anim.Stop(); };
         }
 
         public string State
@@ -252,7 +254,7 @@ namespace Hydra
             set { state = value; Kick(); }
         }
 
-        void Kick() { lastT = clock.Elapsed.TotalSeconds; if (!anim.Enabled) anim.Start(); }
+        void Kick() { lastT = clock.Elapsed.TotalSeconds; if (Visible && !anim.Enabled) anim.Start(); }
 
         static float Approach(float v, float target, float dt, float speed)
         {

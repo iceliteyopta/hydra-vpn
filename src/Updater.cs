@@ -13,7 +13,7 @@ namespace Hydra
     public static class Updater
     {
         public const string Repo = "iceliteyopta/hydra-vpn";
-        public const string CurrentVersion = "2.4.4";
+        public const string CurrentVersion = "2.4.5";
 
         public class Release
         {
@@ -95,9 +95,12 @@ namespace Hydra
 
             // Запущенный exe нельзя перезаписать, но можно переименовать
             string old = self + ".old";
+            // Windows permits a running image to be renamed. Restore its original
+            // path if the second rename fails (e.g. antivirus holds the download).
             if (File.Exists(old)) File.Delete(old);
             File.Move(self, old);
-            File.Move(tmp, self);
+            try { File.Move(tmp, self); }
+            catch { File.Move(old, self); throw; }
             Branding.RefreshShellIcon(self);
             return self;
         }

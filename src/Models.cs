@@ -193,6 +193,7 @@ namespace Hydra
     public class ProfileStore
     {
         public Profile Profile;
+        static readonly object saveLock = new object();
 
         public static ProfileStore Load()
         {
@@ -217,10 +218,18 @@ namespace Hydra
         public void Save()
         {
             Directory.CreateDirectory(AppPaths.DataDir);
-            string tmp = AppPaths.ProfileFile + ".tmp";
-            File.WriteAllText(tmp, Json.Serialize(Profile), new UTF8Encoding(false));
-            if (File.Exists(AppPaths.ProfileFile)) File.Delete(AppPaths.ProfileFile);
-            File.Move(tmp, AppPaths.ProfileFile);
+            lock (saveLock)
+            {
+                string path = AppPaths.ProfileFile;
+                string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllText(tmp, Json.Serialize(Profile), new UTF8Encoding(false));
+                    if (File.Exists(path)) File.Replace(tmp, path, null);
+                    else File.Move(tmp, path);
+                }
+                finally { if (File.Exists(tmp)) File.Delete(tmp); }
+            }
         }
     }
 }

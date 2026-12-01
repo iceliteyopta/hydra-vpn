@@ -105,6 +105,8 @@ namespace Hydra
             T("Показать конфиг sing-box", "Show sing-box config");
             T("Ядра, DNS и прочее", "Cores, DNS and more");
             T("Копировать", "Copy");
+            T("Пауза", "Pause");
+            T("Продолжить", "Resume");
             T("Очистить", "Clear");
             T("Что происходит внутри: sing-box, туннели, kill switch", "What happens inside: sing-box, tunnels, kill switch");
             T("Не удалось сохранить профиль: ", "Could not save profile: ");
@@ -174,6 +176,8 @@ namespace Hydra
             T("Отключено.", "Disconnected.");
             T("Kill switch: не удалось добавить правило (", "Kill switch: failed to add rule (");
             T("Kill switch снят: правила брандмауэра удалены.", "Kill switch released: firewall rules removed.");
+            T("Не удалось применить правила брандмауэра.", "Could not apply firewall rules.");
+            T("Нет доступных программ или адресов для kill switch.", "No matching apps or addresses for the kill switch.");
             // --- типы правил ---
             T("Домен и поддомены", "Domain + subdomains");
             T("Домен (точно)", "Domain (exact)");

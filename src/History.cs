@@ -130,6 +130,10 @@ namespace Hydra
         static readonly object sync = new object();
         static StreamWriter writer;
         static string currentDay;
+        static long dayBytes;
+        static bool dirty;
+        static System.Threading.Timer flushTimer;
+        static readonly Encoding utf8 = new UTF8Encoding(false);
         static readonly Queue<string> recent = new Queue<string>();
         const int RecentMax = 300;
         const long MaxDayBytes = 50L * 1024 * 1024;
@@ -146,17 +150,27 @@ namespace Hydra
                 while (recent.Count > RecentMax) recent.Dequeue();
                 try
                 {
-                    string day = DateTime.Now.ToString("yyyy-MM-dd");
+                    DateTime now = DateTime.Now;
+                    string day = now.ToString("yyyy-MM-dd");
                     if (writer == null || day != currentDay)
                     {
-                        if (writer != null) writer.Dispose();
+                        var old = writer;
+                        writer = null;
+                        if (old != null) old.Dispose();
                         Directory.CreateDirectory(Dir);
-                        writer = new StreamWriter(new FileStream(PathFor(DateTime.Now), FileMode.Append, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
+                        writer = new StreamWriter(new FileStream(PathFor(now), FileMode.Append, FileAccess.Write, FileShare.ReadWrite), utf8, 16384);
+                        dayBytes = writer.BaseStream.Length;
+                        if (flushTimer == null) flushTimer = new System.Threading.Timer(_ => Flush(), null, 1000, 1000);
                         currentDay = day;
                         Cleanup();
                     }
-                    if (writer.BaseStream.Length < MaxDayBytes)
-                        writer.WriteLine(line.StartsWith(DateTime.Now.ToString("HH:")) || line.Length > 8 && line[2] == ':' && line[5] == ':' ? line : DateTime.Now.ToString("HH:mm:ss") + "  " + line);
+                    if (dayBytes < MaxDayBytes)
+                    {
+                        string entry = line.Length > 8 && line[2] == ':' && line[5] == ':' ? line : now.ToString("HH:mm:ss") + "  " + line;
+                        writer.WriteLine(entry);
+                        dayBytes += utf8.GetByteCount(entry) + Environment.NewLine.Length;
+                        dirty = true;
+                    }
                 }
                 catch { }
             }
@@ -167,9 +181,23 @@ namespace Hydra
             lock (sync) return recent.ToArray();
         }
 
+        internal static void Flush()
+        {
+            lock (sync)
+            {
+                if (!dirty || writer == null) return;
+                try { writer.Flush(); dirty = false; } catch (IOException) { }
+            }
+        }
+
         public static void Close()
         {
-            lock (sync) { if (writer != null) { writer.Dispose(); writer = null; } }
+            lock (sync)
+            {
+                if (flushTimer != null) { flushTimer.Dispose(); flushTimer = null; }
+                if (writer != null) { writer.Dispose(); writer = null; }
+                dirty = false;
+            }
         }
 
         static void Cleanup()
@@ -190,6 +218,7 @@ namespace Hydra
         {
             try
             {
+                FileLog.Flush();
                 Directory.CreateDirectory(FileLog.Dir);
                 string path = Path.Combine(FileLog.Dir, "crash-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
                 var sb = new StringBuilder();

@@ -64,6 +64,12 @@ namespace Hydra
         ComboBox cbLogLevel, cbRuleSetDetour;
         // журнал
         TextBox txtLog;
+        readonly Queue<string> pendingLog = new Queue<string>();
+        readonly Timer logTimer = new Timer { Interval = 200 };
+        const int LogLimit = 400000;
+        int pendingChars;
+        bool logOverflow;
+        bool logPaused;
         // боковая панель
         Label sideStatus;
         PaintControl sideDot;
@@ -105,12 +111,11 @@ namespace Hydra
             LoadSettings();
             loading = false;
 
-            engine.Log += s => { FileLog.Write(s); Ui(() => AppendLogUi(s)); };
-            History.Added += ev => Ui(() =>
-            {
-                OnHistoryEvent(ev);
-                if (pages.ContainsKey("history") && pages["history"].Visible) RefreshHistory();
-            });
+            engine.Log += AppendLog;
+            History.Added += HistoryAdded;
+            logTimer.Tick += (s, e) => FlushLogUi();
+            txtLog.VisibleChanged += (s, e) => UpdateLogView();
+            Disposed += (s, e) => { engine.Log -= AppendLog; History.Added -= HistoryAdded; logTimer.Dispose(); };
             engine.Traffic += rates => Ui(() => OnTraffic(rates));
             engine.TunnelProblem += (tag, msg) => Ui(() => AutoHeal(tag));
             engine.TunnelStatus += (n, st) => Ui(() => { statuses[n] = st; RefreshStatuses(); });
@@ -410,6 +415,15 @@ namespace Hydra
         }
 
         // Уведомления о сбоях из истории событий
+        void HistoryAdded(HistoryEvent ev)
+        {
+            Ui(() =>
+            {
+                OnHistoryEvent(ev);
+                if (pages["history"].Visible) RefreshHistory();
+            });
+        }
+
         void OnHistoryEvent(HistoryEvent ev)
         {
             if (!P.NotifyFailures) return;
@@ -609,7 +623,7 @@ namespace Hydra
             {
                 speedKey = key;
                 speedPanel.SuspendLayout();
-                speedPanel.Controls.Clear();
+                DisposeChildren(speedPanel);
                 speedCards.Clear();
                 foreach (var n in names)
                 {
@@ -662,21 +676,17 @@ namespace Hydra
                              : I18n.L("Нажмите на кнопку, чтобы поднять все включённые туннели");
 
             homeChips.SuspendLayout();
-            homeChips.Controls.Clear();
+            DisposeChildren(homeChips);
+            SyncSpeedCards();
             foreach (var t in P.Tunnels)
             {
-                if (!t.Enabled) continue;
+                if (!t.Enabled || speedPanel.Visible) continue;
                 string st = StatusOf(t);
                 homeChips.Controls.Add(new Chip(t.Name + "  ·  " + TypeLabel(t) + (st.Length > 0 ? "  ·  " + st : ""), st.Length > 0 ? TunnelCard.StatusColor(st) : Theme.Border));
             }
             if (P.KillSwitch)
                 homeChips.Controls.Add(new Chip("Kill switch" + (engine.KillActive ? I18n.L(" · блокирует без VPN") : I18n.L(" · включится при подключении")), engine.KillActive ? Theme.Accent : Theme.Border));
             homeChips.ResumeLayout();
-            // Пока подключено, туннели показаны карточками скорости — таблетки туннелей прячем
-            SyncSpeedCards();
-            if (speedPanel.Visible)
-                for (int i = homeChips.Controls.Count - 1; i >= 0; i--)
-                    if (!homeChips.Controls[i].Text.StartsWith("Kill switch")) homeChips.Controls.RemoveAt(i);
 
             killBanner.Visible = engine.KillActive && state == "stopped";
             killBannerText.Text = I18n.L("VPN не работает, а kill switch держит блокировку: защищённые программы и адреса без VPN не выйдут в интернет.");
@@ -709,10 +719,15 @@ namespace Hydra
             foreach (Control c in tunnelList.Controls) c.Width = Math.Max(300, w);
         }
 
+        static void DisposeChildren(Control parent)
+        {
+            while (parent.Controls.Count > 0) parent.Controls[parent.Controls.Count - 1].Dispose();
+        }
+
         void LoadTunnels()
         {
             tunnelList.SuspendLayout();
-            tunnelList.Controls.Clear();
+            DisposeChildren(tunnelList);
             foreach (var t in P.Tunnels)
             {
                 var card = new TunnelCard(t, TypeLabel(t)) { Status = StatusOf(t) };
@@ -1154,10 +1169,22 @@ namespace Hydra
         // ======================= журнал =======================
         Control BuildLog()
         {
+            var pause = new FlatButton(I18n.L("Пауза"), null, ButtonKind.Secondary);
+            pause.Click += (s, e) =>
+            {
+                logPaused = !logPaused;
+                pause.Text = I18n.L(logPaused ? "Продолжить" : "Пауза");
+                pause.AutoSizeToText();
+                UpdateLogView();
+            };
             var copy = new FlatButton(I18n.L("Копировать"), Theme.IcCopy, ButtonKind.Secondary);
             copy.Click += (s, e) => { try { if (txtLog.TextLength > 0) Clipboard.SetText(txtLog.Text); } catch { } };
             var clear = new FlatButton(I18n.L("Очистить"), Theme.IcClear, ButtonKind.Secondary);
-            clear.Click += (s, e) => txtLog.Clear();
+            clear.Click += (s, e) =>
+            {
+                lock (pendingLog) { pendingLog.Clear(); pendingChars = 0; logOverflow = false; }
+                txtLog.Clear();
+            };
             txtLog = new TextBox
             {
                 Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = false,
@@ -1166,20 +1193,53 @@ namespace Hydra
             var card = new Card { Padding = new Padding(14), Fill = Color.FromArgb(11, 14, 24) };
             card.BackColor = Color.FromArgb(11, 14, 24);
             card.Controls.Add(txtLog);
-            return Page(I18n.L("Журнал"), I18n.L("Что происходит внутри: sing-box, туннели, kill switch"), Toolbar(copy, clear), card);
+            return Page(I18n.L("Журнал"), I18n.L("Что происходит внутри: sing-box, туннели, kill switch"), Toolbar(pause, copy, clear), card);
+        }
+
+        void UpdateLogView()
+        {
+            if (Disposing || IsDisposed) return;
+            logTimer.Enabled = txtLog.Visible && !logPaused;
+            if (logTimer.Enabled) FlushLogUi();
         }
 
         // Сообщения самого окна: и в журнал на диске, и на экран
         void AppendLog(string s)
         {
             FileLog.Write(s);
-            AppendLogUi(s);
+            string line = s + Environment.NewLine;
+            lock (pendingLog)
+            {
+                if (line.Length > LogLimit) { line = line.Substring(line.Length - LogLimit); logOverflow = true; }
+                while (pendingChars + line.Length > LogLimit)
+                {
+                    pendingChars -= pendingLog.Dequeue().Length;
+                    logOverflow = true;
+                }
+                pendingLog.Enqueue(line);
+                pendingChars += line.Length;
+            }
         }
 
-        void AppendLogUi(string s)
+        void FlushLogUi()
         {
-            if (txtLog.TextLength > 400000) txtLog.Text = txtLog.Text.Substring(200000);
-            txtLog.AppendText(s + Environment.NewLine);
+            string batch;
+            bool reset;
+            lock (pendingLog)
+            {
+                if (pendingChars == 0) return;
+                batch = string.Concat(pendingLog.ToArray());
+                reset = logOverflow;
+                pendingLog.Clear(); pendingChars = 0; logOverflow = false;
+            }
+            if (reset) txtLog.Clear();
+            int cut = txtLog.TextLength + batch.Length - LogLimit;
+            if (cut > 0)
+            {
+                txtLog.Select(0, Math.Max(cut, txtLog.TextLength / 2));
+                txtLog.SelectedText = "";
+            }
+            txtLog.AppendText(batch);
         }
 
         // ======================= история =======================
@@ -1301,7 +1361,8 @@ namespace Hydra
             var ev = lbHistory.Items[e.Index] as HistoryEvent;
             if (ev == null)
             {
-                using (var br = new SolidBrush(Theme.Muted)) g.DrawString(Convert.ToString(lbHistory.Items[e.Index]), Theme.Ui(9.5f), br, e.Bounds.X + 16, e.Bounds.Y + 18);
+                using (var f = Theme.Ui(9.5f))
+                using (var br = new SolidBrush(Theme.Muted)) g.DrawString(Convert.ToString(lbHistory.Items[e.Index]), f, br, e.Bounds.X + 16, e.Bounds.Y + 18);
                 return;
             }
             Color c = KindColor(ev.Kind);

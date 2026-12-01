@@ -93,11 +93,14 @@ namespace Hydra
         public static int Run(string exe, string args, out string output, int timeoutMs)
         {
             var sb = new StringBuilder();
-            var p = Start(exe, args, null, l => { lock (sb) sb.AppendLine(l); }, null);
-            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } output = sb.ToString(); return -1; }
-            p.WaitForExit();
-            lock (sb) output = sb.ToString();
-            return p.ExitCode;
+            using (var p = Start(exe, args, null, l => { lock (sb) sb.AppendLine(l); }, null))
+            {
+                bool exited = p.WaitForExit(timeoutMs);
+                if (!exited) Kill(p, 0);
+                if (exited) p.WaitForExit(); // Drain callbacks only for a normal exit; inherited pipe handles can outlive a timed-out child.
+                lock (sb) output = sb.ToString();
+                return exited ? p.ExitCode : -1;
+            }
         }
 
         public static void Kill(Process p, int graceMs)
@@ -121,11 +124,12 @@ namespace Hydra
             return port;
         }
 
-        public static bool WaitInterface(string name, int timeoutMs)
+        public static bool WaitInterface(string name, int timeoutMs, Func<bool> cancelled = null)
         {
             var sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < timeoutMs)
             {
+                if (cancelled != null && cancelled()) throw new OperationCanceledException();
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                     if (string.Equals(ni.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
                 Thread.Sleep(300);
@@ -156,6 +160,7 @@ namespace Hydra
         Process proc; int mgmtPort; string authFile;
 
         public OpenVpnRunner(Profile p, ExternalTunnel ext, Action<string> log) { this.p = p; this.ext = ext; this.log = log; }
+        internal Func<bool> Cancelled;
         public string Name { get { return ext.Tunnel.Name; } }
 
         public void Start()
@@ -199,7 +204,12 @@ namespace Hydra
             }, null);
             proc.Exited += (s, e) => ready.Set();
 
-            if (!ready.WaitOne(90000)) { Stop(); throw new Exception(I18n.L("OpenVPN не подключился за 90 секунд")); }
+            var wait = Stopwatch.StartNew();
+            while (!ready.WaitOne(100) && !proc.HasExited)
+            {
+                if (Cancelled != null && Cancelled()) throw new OperationCanceledException();
+                if (wait.ElapsedMilliseconds >= 90000) { Stop(); throw new Exception(I18n.L("OpenVPN не подключился за 90 секунд")); }
+            }
             if (fail != null || proc.HasExited) { Stop(); throw new Exception(fail ?? I18n.L("OpenVPN завершился (см. лог)")); }
         }
 
@@ -245,6 +255,7 @@ namespace Hydra
         Process proc;
 
         public AwgRunner(Profile p, ExternalTunnel ext, Action<string> log) { this.p = p; this.ext = ext; this.log = log; }
+        internal Func<bool> Cancelled;
         public string Name { get { return ext.Tunnel.Name; } }
 
         public void Start()
@@ -264,7 +275,7 @@ namespace Hydra
             string resp = Uapi(pipe, BuildUapi(ext.Wg, ext.AwgEndpoint));
             if (!resp.Contains("errno=0")) { Stop(); throw new Exception(I18n.L("amneziawg-go отклонил конфиг: ") + resp.Trim()); }
 
-            if (!Proc.WaitInterface(ifname, 15000)) { Stop(); throw new Exception(I18n.L("адаптер ") + ifname + I18n.L(" не появился")); }
+            if (!Proc.WaitInterface(ifname, 15000, Cancelled)) { Stop(); throw new Exception(I18n.L("адаптер ") + ifname + I18n.L(" не появился")); }
             ConfigureInterface(ifname);
             log("[" + Name + I18n.L("] туннель поднят, endpoint ") + ext.AwgEndpoint);
         }
@@ -300,12 +311,13 @@ namespace Hydra
             return sb.ToString();
         }
 
-        static string WaitPipe(string ifname, int timeoutMs)
+        string WaitPipe(string ifname, int timeoutMs)
         {
             var known = new[] { @"ProtectedPrefix\Administrators\AmneziaWG\" + ifname, @"ProtectedPrefix\Administrators\WireGuard\" + ifname };
             var sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < timeoutMs)
             {
+                if (Cancelled != null && Cancelled()) throw new OperationCanceledException();
                 try
                 {
                     foreach (var f in Directory.GetFiles(@"\\.\pipe\"))

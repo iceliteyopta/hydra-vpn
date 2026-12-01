@@ -16,6 +16,8 @@ namespace Hydra
         public event Action<string> StateChanged; // "connecting" | "connected" | "stopping" | "stopped"
 
         readonly object sync = new object();
+        readonly object lifecycle = new object();
+        volatile int generation;
         Process singbox;
         readonly List<IRunner> runners = new List<IRunner>();
         public volatile string State = "stopped";
@@ -138,20 +140,23 @@ namespace Hydra
         }
 
         // Опрос локального API sing-box раз в секунду
-        void StatsLoop()
+        void StatsLoop(int session, int port, string secret)
         {
             var prev = new Dictionary<string, long[]>();
             long prevUp = -1, prevDown = -1;
+            var elapsed = Stopwatch.StartNew();
+            double previousSample = 0;
             var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            while (State == "connected" || State == "connecting")
+            while (session == generation && (State == "connected" || State == "connecting"))
             {
                 Thread.Sleep(1000);
-                if (ConfigBuilder.StatsPort <= 0) continue;
+                if (session != generation) break;
                 try
                 {
-                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("http://127.0.0.1:" + ConfigBuilder.StatsPort + "/connections");
-                    req.Headers["Authorization"] = "Bearer " + ConfigBuilder.StatsSecret;
+                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("http://127.0.0.1:" + port + "/connections");
+                    req.Headers["Authorization"] = "Bearer " + secret;
                     req.Timeout = 2000;
+                    req.ReadWriteTimeout = 2000;
                     req.Proxy = null;
                     string json;
                     using (var resp = req.GetResponse())
@@ -186,12 +191,19 @@ namespace Hydra
 
                     long totUp = Convert.ToInt64(o["uploadTotal"]), totDown = Convert.ToInt64(o["downloadTotal"]);
                     if (prevUp >= 0) rates[""] = new[] { Math.Max(0, totUp - prevUp), Math.Max(0, totDown - prevDown) };
+                    double now = elapsed.Elapsed.TotalSeconds;
+                    double seconds = now - previousSample;
+                    previousSample = now;
+                    if (seconds > 0) foreach (var rate in rates.Values)
+                    {
+                        rate[0] = (long)(rate[0] / seconds);
+                        rate[1] = (long)(rate[1] / seconds);
+                    }
                     prevUp = totUp; prevDown = totDown;
-                    var h = Traffic; if (h != null) h(rates);
+                    var h = Traffic; if (h != null && session == generation) h(rates);
                 }
                 catch { }
             }
-            var hh = Traffic; if (hh != null) hh(new Dictionary<string, long[]>());
         }
 
         // для истории: начало сессии и последние строки sing-box
@@ -204,9 +216,20 @@ namespace Hydra
         // Снять блокировку kill switch вручную (когда VPN уже не работает)
         public void ReleaseKill()
         {
-            var th = new Thread(() => { KillSwitch.Disable(L); SetKill(false); History.Add(History.KillRelease, I18n.L("Блокировка kill switch снята вручную")); });
+            var th = new Thread(() =>
+            {
+                lock (lifecycle)
+                    if (State == "stopped" && TryReleaseKill())
+                        History.Add(History.KillRelease, I18n.L("Блокировка kill switch снята вручную"));
+            });
             th.IsBackground = true;
             th.Start();
+        }
+
+        bool TryReleaseKill()
+        {
+            try { KillSwitch.Disable(L); SetKill(false); return true; }
+            catch (Exception ex) { L(ex.Message); History.Add(History.Error, I18n.L("Не удалось применить правила брандмауэра."), ex.Message); return false; }
         }
 
         public void SyncKillState()
@@ -222,34 +245,59 @@ namespace Hydra
 
         public void Start(Profile p)
         {
+            int session;
             lock (sync)
             {
                 if (State != "stopped") return;
+                session = ++generation;
                 SetState("connecting");
             }
-            var th = new Thread(() =>
+            new Thread(() => { lock (lifecycle) StartSession(p, session, false); }) { IsBackground = true }.Start();
+        }
+
+        void StartSession(Profile p, int session, bool keepKill)
+        {
+            if (session != generation) return;
+            string cfg = Path.Combine(AppPaths.RunDir, "session.json");
+            try
             {
-                try
+                try { DoStart(p, session, cfg); }
+                finally { try { File.Delete(cfg); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+                lock (sync)
                 {
-                    DoStart(p);
-                    lock (sync) { if (State == "connecting") SetState("connected"); }
+                    if (session != generation) return;
+                    if (singbox == null || singbox.HasExited) throw new Exception(I18n.L("sing-box неожиданно завершился"));
+                    sessionStart = DateTime.Now;
+                    sessionActive = true;
+                    var names = new List<string>();
+                    foreach (var t in p.Tunnels) if (t.Enabled) names.Add(t.Name);
+                    History.Add(History.Connected, I18n.L("VPN подключён"), string.Join(", ", names.ToArray()) + (KillActive ? "  ·  kill switch" : ""));
+                    SetState("connected");
                 }
-                catch (Exception ex)
-                {
-                    L(I18n.L("ОШИБКА: ") + ex.Message);
-                    History.Add(History.Error, I18n.L("Не удалось подключиться"), ex.Message);
-                    DoStop(false);
-                }
-            });
-            th.IsBackground = true;
-            th.Start();
+            }
+            catch (Exception ex)
+            {
+                if (session != generation) return;
+                L(I18n.L("ОШИБКА: ") + ex.Message);
+                History.Add(History.Error, I18n.L("Не удалось подключиться"), ex.Message);
+                DoStop(keepKill || p.KillSwitch);
+            }
+        }
+
+        int RequestStop()
+        {
+            lock (sync)
+            {
+                int session = ++generation;
+                if (State != "stopped" && State != "stopping") SetState("stopping");
+                return session;
+            }
         }
 
         public void Stop()
         {
-            var th = new Thread(() => DoStop(false));
-            th.IsBackground = true;
-            th.Start();
+            int session = RequestStop();
+            new Thread(() => { lock (lifecycle) if (generation == session) DoStop(false); }) { IsBackground = true }.Start();
         }
 
         public static string WriteConfig(Profile p, bool resolve, out BuildResult res)
@@ -261,7 +309,7 @@ namespace Hydra
             return path;
         }
 
-        void DoStart(Profile p)
+        void DoStart(Profile p, int session, string cfg)
         {
             string sb = AppPaths.SingBox(p);
             if (sb == null) throw new Exception(I18n.L("sing-box.exe не найден. Положите его в папку cores\\ или укажите путь в настройках"));
@@ -271,8 +319,10 @@ namespace Hydra
             L(I18n.L("Собираю конфигурацию…"));
             ConfigBuilder.StatsPort = Proc.FreePort();
             ConfigBuilder.StatsSecret = Guid.NewGuid().ToString("N");
-            BuildResult res;
-            string cfg = WriteConfig(p, true, out res);
+            BuildResult res = ConfigBuilder.Build(p, true);
+            if (session != generation) return;
+            Directory.CreateDirectory(AppPaths.RunDir);
+            File.WriteAllText(cfg, Json.Serialize(res.Config), new UTF8Encoding(false));
             PrepareWatch(p, res);
             foreach (var w in res.Warnings) L("! " + w);
 
@@ -292,7 +342,8 @@ namespace Hydra
             }
 
             L(I18n.L("Запускаю sing-box (TUN «") + ConfigBuilder.TunName + I18n.L("»)…"));
-            var started = new ManualResetEvent(false);
+            if (session != generation) return;
+            var started = new System.Threading.Tasks.TaskCompletionSource<bool>();
             var sessionChecks = pathChecks;
             lock (singboxTail) singboxTail.Clear();
             singbox = Proc.Start(sb, "run -c \"" + cfg + "\" -D \"" + AppPaths.RunDir.TrimEnd('\\') + "\" --disable-color", AppPaths.RunDir, line =>
@@ -300,13 +351,14 @@ namespace Hydra
                 L("[sing-box] " + line);
                 lock (singboxTail) { singboxTail.Enqueue(line); while (singboxTail.Count > 80) singboxTail.Dequeue(); }
                 if (pathChecks == sessionChecks) WatchLine(line);
-                if (line.Contains("sing-box started")) started.Set();
+                if (line.Contains("sing-box started")) started.TrySetResult(true);
             }, null);
             var proc = singbox;
             singbox.Exited += (s, e) =>
             {
-                started.Set();
-                if (State == "connected")
+                started.TrySetResult(false);
+                lock (lifecycle)
+                if (session == generation && State == "connected" && singbox == proc)
                 {
                     int exitCode = -1;
                     try { exitCode = proc.ExitCode; } catch { }
@@ -322,16 +374,25 @@ namespace Hydra
                     DoStop(true);
                 }
             };
-            if (!started.WaitOne(20000) || singbox.HasExited) throw new Exception(I18n.L("sing-box не запустился (см. лог выше)"));
+            var wait = Stopwatch.StartNew();
+            while (!proc.HasExited && !started.Task.Wait(100) && wait.ElapsedMilliseconds < 20000)
+                if (session != generation) return;
+            if (session != generation) return;
+            if (proc.HasExited || !started.Task.IsCompleted || !started.Task.Result) throw new Exception(I18n.L("sing-box не запустился (см. лог выше)"));
             // В конфиге могут быть пароли — после запуска он не нужен
             try { File.Delete(cfg); } catch { }
-            var stats = new Thread(StatsLoop) { IsBackground = true };
+            int port = ConfigBuilder.StatsPort;
+            string secret = ConfigBuilder.StatsSecret;
+            var stats = new Thread(() => StatsLoop(session, port, secret)) { IsBackground = true };
             stats.Start();
 
             if (killApps != null)
             {
-                int n = KillSwitch.Enable(killApps, killIps, res.Addresses, L);
-                L(I18n.L("Kill switch включён: ") + n + I18n.L(" правил брандмауэра. Без VPN эти программы и адреса не выйдут в интернет."));
+                int n;
+                try { n = KillSwitch.Enable(killApps, killIps, res.Addresses, L); }
+                catch { SetKill(KillActive || KillSwitch.ActiveRules() > 0); throw; }
+                if (n > 0) L(I18n.L("Kill switch включён: ") + n + I18n.L(" правил брандмауэра. Без VPN эти программы и адреса не выйдут в интернет."));
+                else L(I18n.L("Нет доступных программ или адресов для kill switch."));
                 SetKill(n > 0);
             }
 
@@ -342,7 +403,10 @@ namespace Hydra
             foreach (var ext in res.Externals)
             {
                 if (State != "connecting") return;
-                IRunner r = ext.Kind == TunnelTypes.OpenVpn ? (IRunner)new OpenVpnRunner(p, ext, L) : new AwgRunner(p, ext, L);
+                Func<bool> cancelled = () => generation != session;
+                IRunner r = ext.Kind == TunnelTypes.OpenVpn
+                    ? (IRunner)new OpenVpnRunner(p, ext, L) { Cancelled = cancelled }
+                    : new AwgRunner(p, ext, L) { Cancelled = cancelled };
                 Status(r.Name, I18n.L("подключение…"));
                 L(I18n.L("Поднимаю ") + ext.Kind + I18n.L(" «") + r.Name + I18n.L("» на адаптере ") + ext.Interface);
                 try
@@ -353,44 +417,41 @@ namespace Hydra
                 }
                 catch (Exception ex)
                 {
+                    try { r.Stop(); } catch (Exception cleanup) { L(r.Name + ": " + cleanup.Message); }
+                    if (cancelled()) return;
                     Status(r.Name, I18n.L("ошибка"));
                     L(I18n.L("Туннель «") + r.Name + I18n.L("»: ") + ex.Message);
                     History.Add(History.TunnelError, I18n.L("Туннель «") + r.Name + I18n.L("» не поднялся"), ex.Message);
                 }
             }
             L(I18n.L("Готово. Трафик распределяется по правилам."));
-            var names = new List<string>();
-            foreach (var t in p.Tunnels) if (t.Enabled) names.Add(t.Name);
-            sessionStart = DateTime.Now;
-            sessionActive = true;
-            History.Add(History.Connected, I18n.L("VPN подключён"), string.Join(", ", names.ToArray()) + (KillActive ? "  ·  kill switch" : ""));
         }
 
         // Автопереподключение: гасим и поднимаем всё заново, не снимая kill switch (защищённые программы не проскочат напрямую)
         public void Restart(Profile p, string reason)
         {
-            lock (sync) { if (State != "connected") return; }
+            int session;
+            lock (sync)
+            {
+                if (State != "connected") return;
+                session = ++generation;
+                SetState("stopping");
+            }
             var th = new Thread(() =>
             {
-                L(I18n.L("Автопереподключение: ") + reason);
-                History.Add(History.Reconnect, I18n.L("Автопереподключение VPN"), reason, SessionSeconds());
-                DoStop(true, true);
-                Thread.Sleep(1500);
-                lock (sync)
+                lock (lifecycle)
                 {
-                    if (State != "stopped") return;
-                    SetState("connecting");
-                }
-                try
-                {
-                    DoStart(p);
-                    lock (sync) { if (State == "connecting") SetState("connected"); }
-                }
-                catch (Exception ex)
-                {
-                    L(I18n.L("ОШИБКА: ") + ex.Message);
-                    History.Add(History.Error, I18n.L("Не удалось подключиться"), ex.Message);
-                    DoStop(true);
+                    if (session != generation) return;
+                    L(I18n.L("Автопереподключение: ") + reason);
+                    History.Add(History.Reconnect, I18n.L("Автопереподключение VPN"), reason, SessionSeconds());
+                    DoStop(true, true);
+                    for (int i = 0; i < 15 && session == generation; i++) Thread.Sleep(100);
+                    lock (sync)
+                    {
+                        if (session != generation) return;
+                        SetState("connecting");
+                    }
+                    StartSession(p, session, true);
                 }
             });
             th.IsBackground = true;
@@ -403,8 +464,8 @@ namespace Hydra
         {
             lock (sync)
             {
-                if (State == "stopping" || State == "stopped") return;
-                SetState("stopping");
+                if (State == "stopped") return;
+                if (State != "stopping") SetState("stopping");
                 lock (tunnelErrors) EndPathMonitoring();
             }
             List<IRunner> rs;
@@ -427,15 +488,20 @@ namespace Hydra
                     History.Add(History.KillHold, I18n.L("Kill switch заблокировал защищённые программы"));
                 }
                 else if (keepKill) { /* переподключение: правила остаются, через секунду поднимем заново */ }
-                else { KillSwitch.Disable(L); SetKill(false); }
+                else TryReleaseKill();
             }
             if (!keepKill && sessionActive)
                 History.Add(History.Disconnected, I18n.L("VPN отключён"), null, SessionSeconds());
             sessionActive = false;
             L(I18n.L("Отключено."));
-            SetState("stopped");
+            var traffic = Traffic; if (traffic != null) traffic(new Dictionary<string, long[]>());
+            if (!quiet) SetState("stopped");
         }
 
-        public void StopBlocking() { DoStop(false); }
+        public void StopBlocking()
+        {
+            int session = RequestStop();
+            lock (lifecycle) if (session == generation) DoStop(false);
+        }
     }
 }
