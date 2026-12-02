@@ -35,11 +35,34 @@ index 85b7869..743be68 100644
              useLegacyPackaging = true
          }
      }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 08295b0..c4d4235 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -136,7 +136,7 @@
+             android:name=".bg.TileService"
+             android:directBootAware="true"
+             android:exported="true"
+-            android:icon="@drawable/ic_menu"
++            android:icon="@drawable/hydra_status"
+             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+             tools:targetApi="n">
+             <intent-filter>
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 11174c0..48b81ab 100644
+index 11174c0..d9bc6d2 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -72,13 +72,54 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -43,6 +43,9 @@ import kotlinx.coroutines.GlobalScope
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.withContext
+@@ -72,13 +75,61 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
      }
  
@@ -54,6 +77,13 @@ index 11174c0..48b81ab 100644
      private val notification = ServiceNotification(status, service)
      private lateinit var commandServer: CommandServer
      private val idleModeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++    private val profileLock = Mutex()
++    private val packageWatcher = HydraVerifiedApps.Watcher(service) {
++        idleModeScope.launch {
++            while (status.value == Status.Starting) delay(50)
++            if (status.value == Status.Started) serviceReload0()
++        }
++    }
 +    private val timeoutRecovery = HydraTimeoutRecovery()
 +    private val recoveryClient = io.nekohasekai.sfa.utils.CommandClient(idleModeScope,
 +        io.nekohasekai.sfa.utils.CommandClient.ConnectionType.Log,
@@ -95,7 +125,7 @@ index 11174c0..48b81ab 100644
      private val idleModeUpdates = Channel<Boolean>(Channel.UNLIMITED)
  
      init {
-@@ -146,25 +187,13 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -146,25 +197,13 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_starting)
              }
  
@@ -127,7 +157,7 @@ index 11174c0..48b81ab 100644
              } catch (e: Exception) {
                  stopAndAlert(Alert.CreateService, e.message)
                  return
-@@ -188,12 +217,36 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -188,12 +227,43 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_started)
              }
              notification.start()
@@ -139,9 +169,16 @@ index 11174c0..48b81ab 100644
          }
      }
  
-+    private suspend fun startProfile(profileId: Long, content: String): HydraRelays.Runtime {
++    private suspend fun startProfile(profileId: Long, content: String): HydraRelays.Runtime = profileLock.withLock {
 +        val policy = HydraSmartPrefs.read(service)
-+        val configured = HydraSmartRouting.prepare(content, policy, service.packageName) {
++        val regional = policy.mode == "ru"
++        if (regional) idleModeScope.launch { HydraCatalog.refreshIfDue(service) }
++        val catalog = if (regional) HydraCatalog.domains(service) else emptyList()
++        val active = if (regional) HydraVerifiedApps.routes(service) else emptyMap()
++        packageWatcher.watch(active.keys)
++        // Recheck identity after registering for package changes to cover replacement during startup.
++        val verified = if (active.isEmpty()) active else HydraVerifiedApps.routes(service).filterKeys { it in active }
++        val configured = HydraSmartRouting.prepare(content, policy, service.packageName, catalog, verified) {
 +            service.assets.open("hydra-routing/ru.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
 +        }
 +        val runtime = HydraRelays.prepare(service, profileId, configured)
@@ -158,13 +195,13 @@ index 11174c0..48b81ab 100644
 +        }
 +        useProfileRouting = policy.mode == "profile"
 +        commandServer.startOrReloadService(runtime.content, overrides)
-+        return runtime
++        runtime
 +    }
 +
      override fun serviceStop() {
          notification.close()
          status.postValue(Status.Starting)
-@@ -231,20 +284,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -231,20 +301,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
          lastProfileName = profile.name
          try {
@@ -187,7 +224,7 @@ index 11174c0..48b81ab 100644
          } catch (e: Exception) {
              stopAndAlert(Alert.CreateService, e.message)
              return
-@@ -288,6 +329,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -288,6 +346,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      private fun stopService() {
          if (status.value != Status.Started) return
          status.value = Status.Stopping
@@ -195,15 +232,24 @@ index 11174c0..48b81ab 100644
          if (receiverRegistered) {
              service.unregisterReceiver(receiver)
              receiverRegistered = false
-@@ -390,6 +432,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -317,6 +376,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+     }
+ 
+     private fun closeService() {
++        packageWatcher.stop()
+         runCatching {
+             commandServer.closeService()
+         }.onFailure {
+@@ -390,6 +450,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      internal fun onBind(): IBinder = binder
  
      internal fun onDestroy() {
++        packageWatcher.stop()
 +        recoveryClient.disconnect()
          idleModeUpdates.cancel()
          idleModeScope.cancel()
          binder.close()
-@@ -404,7 +447,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -404,7 +466,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          val builder =
              NotificationCompat.Builder(service, channel).setShowWhen(false)
                  .setContentTitle(notification.title).setContentText(notification.body)
@@ -322,6 +368,56 @@ index c111d63..e18ed58 100644
                  .setContentText(service.getString(contentTextId)).build(),
          )
      }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/TileService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/TileService.kt
+index 3b96002..3291592 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bg/TileService.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bg/TileService.kt
+@@ -1,11 +1,18 @@
+ package io.nekohasekai.sfa.bg
+ 
+ import android.app.KeyguardManager
++import android.app.PendingIntent
++import android.content.Intent
++import android.net.VpnService
++import android.os.Build
+ import android.content.Context
+ import android.service.quicksettings.Tile
+ import android.service.quicksettings.TileService
+ import androidx.annotation.RequiresApi
++import io.nekohasekai.sfa.compose.MainActivity
++import io.nekohasekai.sfa.constant.ServiceMode
+ import io.nekohasekai.sfa.constant.Status
++import io.nekohasekai.sfa.database.Settings
+ 
+ @RequiresApi(24)
+ class TileService :
+@@ -48,9 +55,25 @@ class TileService :
+ 
+     private fun toggleService() {
+         when (connection.status) {
+-            Status.Stopped -> BoxService.start()
++            Status.Stopped -> {
++                if (Settings.selectedProfile == -1L ||
++                    (Settings.serviceMode == ServiceMode.VPN && VpnService.prepare(this) != null)) {
++                    openDashboard()
++                } else BoxService.start()
++            }
+             Status.Started -> BoxService.stop()
+             else -> {}
+         }
+     }
++    @Suppress("DEPRECATION")
++    private fun openDashboard() {
++        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++        if (Build.VERSION.SDK_INT >= 34) {
++            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent,
++                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
++        } else {
++            startActivityAndCollapse(intent)
++        }
++    }
++
+ }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
 index fad2b8f..4b4b1ab 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
@@ -400,7 +496,7 @@ index fad2b8f..4b4b1ab 100644
  
      override fun sendNotification(notification: Notification) = service.sendNotification(notification)
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt b/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
-index 3999e3f..b18555c 100644
+index 3999e3f..d6221fe 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
 @@ -1,5 +1,11 @@
@@ -498,6 +594,15 @@ index 3999e3f..b18555c 100644
          // Handle update available dialog
          val updateInfo by UpdateState.updateInfo
          val shouldShowUpdateDialog = updateInfo != null &&
+@@ -1025,7 +973,7 @@ class MainActivity :
+                     val serviceRunning =
+                         currentServiceStatus == Status.Started || currentServiceStatus == Status.Starting
+                     val showStatusBar = isRemote || serviceRunning || currentServiceStatus == Status.Stopping
+-                    val showStartFab = !isRemote && !serviceRunning && dashboardUiState.selectedProfileId != -1L
++                    val showStartFab = !isRemote && currentRoute != Screen.Dashboard.route && !serviceRunning && dashboardUiState.selectedProfileId != -1L
+                     val bottomOverlayPadding = paddingValues.calculateBottomPadding()
+ 
+                     NavHost(
 @@ -1240,10 +1188,12 @@ class MainActivity :
  
          CompositionLocalProvider(LocalTopBarController provides topBarController) {
@@ -523,7 +628,7 @@ index 3999e3f..b18555c 100644
                          modifier = Modifier
                              .weight(1f)
                              .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)),
-@@ -1298,13 +1250,20 @@ class MainActivity :
+@@ -1298,13 +1250,19 @@ class MainActivity :
                  }
              } else {
                  Scaffold(
@@ -538,8 +643,7 @@ index 3999e3f..b18555c 100644
                              val hasUpdate by UpdateState.hasUpdate
 -                            NavigationBar {
 +                            NavigationBar(
-+                                modifier = Modifier.hydraGlass(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
-+                                containerColor = HydraSidebar.copy(alpha = .72f),
++                                containerColor = HydraSidebar,
 +                                contentColor = HydraText,
 +                                tonalElevation = 0.dp,
 +                            ) {
@@ -648,7 +752,7 @@ index 572338b..4d872df 100644
      ) {
          Column(
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
-index 78d08d1..c4b54af 100644
+index 78d08d1..9291c8a 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
 @@ -1,8 +1,10 @@
@@ -671,20 +775,33 @@ index 78d08d1..c4b54af 100644
 +            title = {
 +                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 +                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.hydra_logo), null, Modifier.size(32.dp))
-+                    Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.primary, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
++                    Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
 +                }
 +            },
              actions = {
                  Box {
                      IconButton(onClick = { showOthersMenu = true }) {
-@@ -153,6 +161,7 @@ fun DashboardScreen(
-             verticalArrangement = Arrangement.spacedBy(16.dp),
+@@ -150,9 +158,10 @@ fun DashboardScreen(
+                 .fillMaxSize()
+                 .padding(scaffoldPadding)
+                 .padding(horizontal = 16.dp),
+-            verticalArrangement = Arrangement.spacedBy(16.dp),
++            verticalArrangement = Arrangement.spacedBy(12.dp),
              contentPadding = PaddingValues(bottom = bottomPadding),
          ) {
-+            if (!isRemote) item { HydraHome(uiState, viewModel::toggleService) }
++            if (!isRemote) item { HydraHome(uiState, viewModel::toggleService, viewModel::selectProfile) }
              // Dynamic dashboard cards
              // Show cards when service is running OR if it's the Profiles card (always available)
              val serviceRunning = uiState.isStatusVisible
+@@ -187,7 +196,7 @@ fun DashboardScreen(
+                     // Render two half-width cards in a row
+                     Row(
+                         modifier = Modifier.fillMaxWidth(),
+-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
++                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                     ) {
+                         renderItem.cards.forEach { cardGroup ->
+                             DashboardCardRenderer(
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt
 index 817bd97..db1e3b7 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt
@@ -815,7 +932,7 @@ index 4372266..ea220f3 100644
              navigationIcon = {
                  if (onBack != null) {
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-index e480f9d..5d7ebf8 100644
+index e480f9d..e0858ff 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 @@ -1,6 +1,6 @@
@@ -826,7 +943,14 @@ index e480f9d..5d7ebf8 100644
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Spacer
-@@ -23,8 +23,7 @@ import androidx.compose.material.icons.outlined.Settings
+@@ -16,15 +16,13 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+ import androidx.compose.material.icons.outlined.AdminPanelSettings
+ import androidx.compose.material.icons.outlined.Code
+ import androidx.compose.material.icons.outlined.Description
+-import androidx.compose.material.icons.outlined.Favorite
+ import androidx.compose.material.icons.outlined.FilterAlt
+ import androidx.compose.material.icons.outlined.Info
+ import androidx.compose.material.icons.outlined.Settings
  import androidx.compose.material.icons.outlined.SettingsRemote
  import androidx.compose.material.icons.outlined.Tune
  import androidx.compose.material3.Badge
@@ -836,7 +960,7 @@ index e480f9d..5d7ebf8 100644
  import androidx.compose.material3.ExperimentalMaterial3Api
  import androidx.compose.material3.Icon
  import androidx.compose.material3.ListItem
-@@ -57,6 +56,7 @@ import io.nekohasekai.sfa.utils.HookStatusClient
+@@ -57,6 +55,7 @@ import io.nekohasekai.sfa.utils.HookStatusClient
  fun SettingsScreen(navController: NavController) {
      OverrideTopBar {
          TopAppBar(
@@ -844,7 +968,7 @@ index e480f9d..5d7ebf8 100644
              title = { Text(stringResource(R.string.title_settings)) },
          )
      }
-@@ -77,23 +77,20 @@ fun SettingsScreen(navController: NavController) {
+@@ -77,23 +76,21 @@ fun SettingsScreen(navController: NavController) {
          modifier =
          Modifier
              .fillMaxSize()
@@ -855,10 +979,12 @@ index e480f9d..5d7ebf8 100644
                  bottom = scaffoldPadding.calculateBottomPadding() + 8.dp,
              ),
      ) {
+-        // General Settings Group
+-        Card(
 +        HydraProfileSettings()
 +
-         // General Settings Group
--        Card(
++        Text(stringResource(R.string.hydra_advanced_settings), style = MaterialTheme.typography.titleSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 22.dp, top = 14.dp))
 +        HydraGlassCard(
              modifier =
              Modifier
@@ -871,8 +997,14 @@ index e480f9d..5d7ebf8 100644
          ) {
              Column {
                  ListItem(
-@@ -256,15 +253,11 @@ fun SettingsScreen(navController: NavController) {
-             modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+@@ -252,19 +249,15 @@ fun SettingsScreen(navController: NavController) {
+         Text(
+             text = stringResource(R.string.about),
+             style = MaterialTheme.typography.labelLarge,
+-            color = MaterialTheme.colorScheme.primary,
+-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
          )
  
 -        Card(
@@ -888,6 +1020,60 @@ index e480f9d..5d7ebf8 100644
          ) {
              Column {
                  ListItem(
+@@ -325,10 +318,11 @@ fun SettingsScreen(navController: NavController) {
+                     },
+                     modifier =
+                     Modifier
++                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                         .clickable {
+                             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                             intent.data =
+-                                android.net.Uri.parse("https://github.com/SagerNet/sing-box-for-android")
++                                android.net.Uri.parse("https://github.com/iceliteyopta/hydra-vpn")
+                             context.startActivity(intent)
+                         },
+                     colors =
+@@ -337,40 +331,6 @@ fun SettingsScreen(navController: NavController) {
+                     ),
+                 )
+ 
+-                ListItem(
+-                    headlineContent = {
+-                        Text(
+-                            stringResource(R.string.sponsor),
+-                            style = MaterialTheme.typography.bodyLarge,
+-                        )
+-                    },
+-                    leadingContent = {
+-                        Icon(
+-                            imageVector = Icons.Outlined.Favorite,
+-                            contentDescription = null,
+-                            tint = MaterialTheme.colorScheme.primary,
+-                        )
+-                    },
+-                    trailingContent = {
+-                        Icon(
+-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+-                            contentDescription = null,
+-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        )
+-                    },
+-                    modifier =
+-                    Modifier
+-                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+-                        .clickable {
+-                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+-                            intent.data = android.net.Uri.parse("https://sekai.icu/sponsors/")
+-                            context.startActivity(intent)
+-                        },
+-                    colors =
+-                    ListItemDefaults.colors(
+-                        containerColor = Color.Transparent,
+-                    ),
+-                )
+             }
+         }
+ 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt
 index 8c26139..797d8ca 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt
@@ -988,6 +1174,19 @@ index 8c26139..797d8ca 100644
              ) {
                  val debugRowCount = 3
                  ListItem(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/database/Settings.kt b/app/src/main/java/io/nekohasekai/sfa/database/Settings.kt
+index ea01530..bea8d07 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/database/Settings.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/database/Settings.kt
+@@ -114,7 +114,7 @@ object Settings {
+     var powerReportEnabled by dataStore.boolean(SettingsKey.POWER_REPORT_ENABLED) { false }
+ 
+     var dashboardItemOrder by dataStore.string(SettingsKey.DASHBOARD_ITEM_ORDER) { "" }
+-    var dashboardDisabledItems by dataStore.stringSet(SettingsKey.DASHBOARD_DISABLED_ITEMS) { emptySet() }
++    var dashboardDisabledItems by dataStore.stringSet(SettingsKey.DASHBOARD_DISABLED_ITEMS) { setOf("Debug") }
+ 
+     var activeRemoteServerId by dataStore.long(SettingsKey.ACTIVE_REMOTE_SERVER_ID) { 0L }
+ 
 diff --git a/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml b/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
 index c78bee3..3f2e87c 100644
 --- a/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
@@ -1015,7 +1214,7 @@ index c78bee3..3f2e87c 100644
 +    <monochrome android:drawable="@drawable/hydra_status" />
  </adaptive-icon>
 diff --git a/app/src/main/res/values-fa/strings.xml b/app/src/main/res/values-fa/strings.xml
-index d2aeb5b..9892790 100644
+index d2aeb5b..6266ab5 100644
 --- a/app/src/main/res/values-fa/strings.xml
 +++ b/app/src/main/res/values-fa/strings.xml
 @@ -1,7 +1,6 @@
@@ -1026,8 +1225,16 @@ index d2aeb5b..9892790 100644
      <string name="app_version_title">نسخه برنامه</string>
      <string name="language">زبان</string>
      <string name="system_default">پیش‌فرض سیستم</string>
+@@ -201,7 +200,6 @@
+     <string name="core_data_size">اندازه داده</string>
+     <string name="about">درباره</string>
+     <string name="source_code">کد منبع</string>
+-    <string name="sponsor">حامی مالی</string>
+     <string name="working_directory">پوشه کاری</string>
+     <string name="beta_settings">تنظیمات بتا</string>
+     <string name="disable_deprecated_warnings">غیرفعال‌کردن هشدارهای منسوخ</string>
 diff --git a/app/src/main/res/values-ru-rRU/strings.xml b/app/src/main/res/values-ru-rRU/strings.xml
-index 652e509..631b201 100644
+index 652e509..5849732 100644
 --- a/app/src/main/res/values-ru-rRU/strings.xml
 +++ b/app/src/main/res/values-ru-rRU/strings.xml
 @@ -1,7 +1,6 @@
@@ -1038,8 +1245,16 @@ index 652e509..631b201 100644
      <string name="app_version_title">Версия приложения</string>
      <string name="language">Язык</string>
      <string name="system_default">Системный по умолчанию</string>
+@@ -201,7 +200,6 @@
+     <string name="core_data_size">Размер данных</string>
+     <string name="about">О приложении</string>
+     <string name="source_code">Исходный код</string>
+-    <string name="sponsor">Поддержать</string>
+     <string name="working_directory">Рабочая директория</string>
+     <string name="beta_settings">Бета-настройки</string>
+     <string name="disable_deprecated_warnings">Отключить предупреждения об устаревании</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 88ee5df..ce056df 100644
+index 88ee5df..4a6b6ac 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,6 @@
@@ -1050,8 +1265,16 @@ index 88ee5df..ce056df 100644
      <string name="app_version_title">应用版本</string>
      <string name="language">语言</string>
      <string name="system_default">跟随系统</string>
+@@ -201,7 +200,6 @@
+     <string name="core_data_size">数据大小</string>
+     <string name="about">关于</string>
+     <string name="source_code">源代码</string>
+-    <string name="sponsor">赞助</string>
+     <string name="working_directory">工作目录</string>
+     <string name="beta_settings">Beta 版设置</string>
+     <string name="disable_deprecated_warnings">禁用弃用警告</string>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index d656b2e..10e98ef 100644
+index d656b2e..155cb20 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,6 @@
@@ -1062,6 +1285,14 @@ index d656b2e..10e98ef 100644
      <string name="app_version_title">應用程式版本</string>
      <string name="language">語言</string>
      <string name="system_default">跟隨系統</string>
+@@ -201,7 +200,6 @@
+     <string name="core_data_size">資料大小</string>
+     <string name="about">關於</string>
+     <string name="source_code">原始碼</string>
+-    <string name="sponsor">贊助</string>
+     <string name="working_directory">工作目錄</string>
+     <string name="beta_settings">Beta 版設定</string>
+     <string name="disable_deprecated_warnings">停用過時警告</string>
 diff --git a/app/src/main/res/values/ic_launcher_background.xml b/app/src/main/res/values/ic_launcher_background.xml
 index 9fe034e..6b9c032 100644
 --- a/app/src/main/res/values/ic_launcher_background.xml
@@ -1073,7 +1304,7 @@ index 9fe034e..6b9c032 100644
 +    <color name="ic_launcher_background">#101528</color>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fa24713..4825c82 100644
+index fa24713..d272892 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -1085,7 +1316,15 @@ index fa24713..4825c82 100644
      <string name="app_version_title">App version</string>
      <string name="language">Language</string>
      <string name="system_default">System default</string>
-@@ -356,7 +356,7 @@
+@@ -201,7 +201,6 @@
+     <string name="core_data_size">Data Size</string>
+     <string name="about">About</string>
+     <string name="source_code">Source Code</string>
+-    <string name="sponsor">Sponsor</string>
+     <string name="working_directory">Working Directory</string>
+     <string name="beta_settings">Beta Settings</string>
+     <string name="disable_deprecated_warnings">Disable Deprecated Warnings</string>
+@@ -356,7 +355,7 @@
  
      <!-- Errors -->
      <string name="error_title">Error</string>

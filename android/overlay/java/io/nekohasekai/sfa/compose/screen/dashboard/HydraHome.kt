@@ -2,17 +2,18 @@ package io.nekohasekai.sfa.compose.screen.dashboard
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import io.nekohasekai.sfa.compose.theme.*
 import androidx.compose.foundation.layout.*
@@ -60,7 +61,7 @@ internal class HydraImportViewModel : ViewModel() {
 }
 
 @Composable
-fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
+fun HydraHome(state: DashboardUiState, toggle: () -> Unit, selectProfile: (Long) -> Unit) {
     val context = LocalContext.current.applicationContext
     val importer = remember(context) { ProfileImportHandler(context) }
     val entry = viewModel<HydraImportViewModel>()
@@ -69,50 +70,78 @@ fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
     }
     val idle = state.serviceStatus == Status.Stopped
     val active = state.serviceStatus == Status.Started
+    val color = when (state.serviceStatus) {
+        Status.Started -> HydraGood
+        Status.Starting, Status.Stopping -> HydraWarn
+        Status.Stopped -> HydraMuted
+    }
+    val canToggle = active || (idle && state.selectedProfileName != null && !entry.busy)
+    var choose by remember { mutableStateOf(false) }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).hydraGlass().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val canToggle = active || (idle && state.selectedProfileName != null && !entry.busy)
-        val ink by animateColorAsState(if (active) HydraCyan else if (canToggle) HydraText else HydraMuted,
-            label = "Power control")
-        val touch = remember { MutableInteractionSource() }
-        val pressed by touch.collectIsPressedAsState()
-        val lensScale by animateFloatAsState(if (pressed) .96f else 1f, label = "Power lens")
-        Box(
-            modifier = Modifier.size(164.dp).graphicsLayer { scaleX = lensScale; scaleY = lensScale }
-                .hydraPowerLens(active)
-                .clickable(interactionSource = touch, indication = LocalIndication.current,
-                    enabled = canToggle, role = Role.Button, onClick = toggle)
-                .padding(10.dp).border(1.dp, HydraText.copy(alpha = .14f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Canvas(Modifier.size(52.dp)) {
-                    val stroke = 3.5.dp.toPx()
-                    drawArc(ink, -62f, 304f, false, Offset(stroke, stroke),
-                        androidx.compose.ui.geometry.Size(size.width - 2 * stroke, size.height - 2 * stroke),
-                        style = Stroke(stroke, cap = StrokeCap.Round))
-                    drawLine(ink, Offset(size.width / 2, stroke), Offset(size.width / 2, size.height * .45f), stroke, StrokeCap.Round)
+        Column(
+            Modifier.fillMaxWidth().hydraGlass().drawWithCache {
+                val light = Brush.radialGradient(listOf(HydraCyan.copy(alpha = .14f), Color.Transparent),
+                    center = Offset(size.width * .94f, size.height * .18f), radius = size.width * .56f)
+                val contours = List(8) { i ->
+                    val dx = i * size.width * .041f
+                    Path().apply {
+                        moveTo(size.width * .55f + dx, -size.height * .08f)
+                        cubicTo(size.width * .57f + dx, size.height * .4f,
+                            size.width * .86f + dx, size.height * .18f,
+                            size.width * 1.03f + dx, size.height * .80f)
+                    }
                 }
-                Text(stringResource(if (active) R.string.hydra_disconnect else R.string.hydra_connect),
-                    color = ink, style = MaterialTheme.typography.labelLarge)
+                onDrawBehind {
+                    drawRect(light)
+                    contours.forEachIndexed { index, path ->
+                        drawPath(path, (if (index < 4) HydraCyan else HydraViolet).copy(alpha = .19f),
+                            style = Stroke(width = 1.dp.toPx()))
+                    }
+                }
+            }.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Shield, null, tint = color, modifier = Modifier.size(19.dp))
+                Text(stringResource(R.string.hydra_vpn_connection), style = MaterialTheme.typography.labelLarge, color = HydraText)
+            }
+            Text(stringResource(when (state.serviceStatus) {
+                Status.Stopped -> R.string.hydra_off
+                Status.Starting -> R.string.hydra_starting
+                Status.Started -> R.string.hydra_on
+                Status.Stopping -> R.string.hydra_stopping
+            }), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, color = HydraText)
+            Button(onClick = toggle, enabled = canToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = if (active) HydraRaised else HydraCyan,
+                    contentColor = if (active) HydraText else HydraBg)) {
+                Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(if (active) R.string.hydra_disconnect else R.string.hydra_connect))
             }
         }
-        Text(stringResource(when (state.serviceStatus) {
-            Status.Stopped -> R.string.hydra_off
-            Status.Starting -> R.string.hydra_starting
-            Status.Started -> R.string.hydra_on
-            Status.Stopping -> R.string.hydra_stopping
-        }), color = when (state.serviceStatus) {
-            Status.Started -> HydraCyan
-            Status.Starting, Status.Stopping -> HydraWarn
-            Status.Stopped -> HydraText
-        }, style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold)
-        Text(state.selectedProfileName ?: stringResource(R.string.hydra_empty), color = HydraMuted)
+        Box {
+            Row(Modifier.fillMaxWidth().hydraGlass()
+                .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.hydra_active_profile), color = HydraMuted, style = MaterialTheme.typography.labelMedium)
+                    Text(state.selectedProfileName ?: stringResource(R.string.hydra_empty), color = HydraText,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (state.profiles.size > 1) IconButton(enabled = !entry.busy && (idle || active), onClick = { choose = true }) {
+                    Icon(Icons.Outlined.ExpandMore, stringResource(R.string.hydra_select_profile), tint = HydraCyan)
+                }
+            }
+            DropdownMenu(expanded = choose, onDismissRequest = { choose = false }) {
+                state.profiles.forEach { profile ->
+                    DropdownMenuItem(text = { Text(profile.name) }, onClick = { choose = false; selectProfile(profile.id) })
+                }
+            }
+        }
+        HydraConnectionTools(state.serviceStatus)
         if (idle) {
             if (entry.editing) {
                 OutlinedTextField(value = entry.link, onValueChange = { entry.link = it }, enabled = !entry.busy, singleLine = true,
@@ -130,12 +159,16 @@ fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
                     entry.editing = false
                 }) { Text(stringResource(android.R.string.cancel)) }
             } else {
-                Button(onClick = { entry.editing = true; entry.problem = null }, enabled = !entry.busy) {
-                    Text(stringResource(R.string.hydra_link))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { entry.editing = true; entry.problem = null }, enabled = !entry.busy,
+                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Text(stringResource(R.string.hydra_link))
+                    }
+                    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !entry.busy,
+                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Text(stringResource(R.string.hydra_file))
+                    }
                 }
-            }
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !entry.busy) {
-                Text(stringResource(R.string.hydra_file), color = HydraCyan)
             }
         }
         entry.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }

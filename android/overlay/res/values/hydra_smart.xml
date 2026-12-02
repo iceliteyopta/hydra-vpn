@@ -1,18 +1,14 @@
 <resources>
-    <string name="hydra_smart_title">Smart routing</string>
-    <string name="hydra_smart_mode">Routing mode</string>
+    <string name="hydra_smart_title">Routing</string>
     <string name="hydra_smart_profile">Profile rules</string>
-    <string name="hydra_smart_ru">Russian traffic directly</string>
-    <string name="hydra_smart_selective">Selected apps via VPN</string>
-    <string name="hydra_smart_profile_hint">Use the selected profile and your per-app proxy settings.</string>
-    <string name="hydra_smart_ru_hint">Russian domain zones, known services and IP ranges registered in Russia connect directly. These lists approximate location and update with Hydra. Other traffic uses the VPN.</string>
-    <string name="hydra_smart_selective_hint">Only selected apps and Hydra use the VPN. Other apps, including new ones, connect directly. Android can block them if “Block connections without VPN” is on.</string>
-    <string name="hydra_smart_local_model">Classify unfamiliar domains on this device</string>
-    <string name="hydra_smart_model_hint">The on-device model updates with Hydra and can recognize other Russian domains. Uncertain matches use the VPN.</string>
-    <string name="hydra_smart_ru_priority">Manual app choices take priority over automatic routing. Explicit blocks in the profile still apply.</string>
-    <string name="hydra_smart_overrides">This mode replaces the per-app proxy list.</string>
-    <string name="hydra_smart_next">Changes apply the next time you connect.</string>
-    <string name="hydra_smart_apps">Choose apps</string>
+    <string name="hydra_smart_ru">Russian services</string>
+    <string name="hydra_smart_selective">Selected apps</string>
+    <string name="hydra_smart_profile_hint">Use the active profile and Android per-app settings.</string>
+    <string name="hydra_smart_ru_hint">Russian domains, catalog sites and Russian IP ranges go directly. Other traffic uses the VPN.</string>
+    <string name="hydra_smart_selective_hint">Only the apps you select use the VPN.</string>
+    <string name="hydra_smart_ru_priority">Choose a route for all connections from an app. Profile blocks still apply.</string>
+    <string name="hydra_smart_next">Changes apply on the next VPN connection.</string>
+    <string name="hydra_smart_apps">App rules</string>
     <string name="hydra_smart_counts">Via VPN: %1$d · Direct: %2$d</string>
     <string name="hydra_smart_selected_count">Selected apps: %1$d</string>
     <string name="hydra_smart_search">Search installed apps</string>
@@ -29,4 +25,5 @@
     <string name="hydra_smart_read_error">Could not read the saved policy. Choose your settings and save them again.</string>
     <string name="hydra_smart_save_error">Could not save your settings. Try again.</string>
     <string name="hydra_smart_apps_error">Could not load installed apps. Your saved choices are still available.</string>
+    <string name="hydra_smart_selective_apps_hint">Other apps connect directly. Android can block them if VPN lockdown is enabled.</string>
 </resources>

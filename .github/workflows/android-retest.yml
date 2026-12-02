@@ -64,6 +64,7 @@ jobs:
           path: |
             hydra-android-connected.png
             hydra-android-settings.png
+            hydra-android-routing.png
             handoff-stream.txt
             side-stream.txt
             test-server.log

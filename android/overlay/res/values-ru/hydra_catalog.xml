@@ -1,0 +1,10 @@
+<resources>
+    <string name="hydra_catalog_version">%1$s · доменов: %2$d</string>
+    <string name="hydra_catalog_refresh">Обновить каталог доменов</string>
+    <string name="hydra_catalog_busy">Идёт обновление.</string>
+    <string name="hydra_catalog_current">Каталог актуален.</string>
+    <string name="hydra_catalog_updated">Обновлено. Вступит в силу при следующем подключении.</string>
+    <string name="hydra_catalog_failed">Сбой обновления. Используется сохранённый каталог.</string>
+    <string name="hydra_catalog_missing">Каталог недоступен. Действуют встроенные правила.</string>
+    <string name="hydra_catalog_title">Каталог доменов</string>
+</resources>

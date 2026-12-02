@@ -21,7 +21,6 @@ install -Dm755 rust/target/aarch64-linux-android/release/libhydra_routing.so mob
 (
     cd engine
     git apply "$root/android/engine-handoff.patch"
-    git apply "$root/android/engine-smart-routing.patch"
     # Work on the exact dependency verified against the engine's go.sum.
     module=github.com/sagernet/sing-quic
     source_dir=$(go mod download -json "$module" | python3 -c 'import json, sys; print(json.load(sys.stdin)["Dir"])')
@@ -31,7 +30,6 @@ install -Dm755 rust/target/aarch64-linux-android/release/libhydra_routing.so mob
     git -C "$patched_dir" apply "$root/android/sing-quic-handoff.patch"
     go mod edit "-replace=$module=$patched_dir"
     go test ./route ./protocol/hysteria2 -run '^TestMobileHandoff'
-    go test ./common/hydradomain ./route/rule -run '^TestHydra'
     go test "$module/hysteria2" -run 'Handoff'
     make lib_install
     go run ./cmd/internal/build_libbox -target android -platform android/arm64,android/amd64
@@ -45,16 +43,32 @@ apk=$(find mobile/app/build/outputs/apk/other/release -name '*universal*.apk' -p
 aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
 "$(dirname "$aapt")/apksigner" verify --verbose --print-certs "$apk"
 "$aapt" dump badging "$apk" > labels.txt
+"$aapt" dump resources "$apk" > "$RUNNER_TEMP/hydra-apk-resources.txt"
+if grep -Eq ':string/sponsor([[:space:]:=]|$)' "$RUNNER_TEMP/hydra-apk-resources.txt"; then
+    echo "The old Sponsor setting is still packaged" >&2
+    exit 1
+fi
 python3 - "$apk" <<'PY'
+import re
 import sys
+from pathlib import Path
 from zipfile import ZipFile
 
 with ZipFile(sys.argv[1]) as apk:
     files = set(apk.namelist())
+    for name in ("catalog-v1.json", "catalog-public-key.der"):
+        asset = "assets/hydra-routing/" + name
+        if apk.read(asset) != (Path("android/overlay") / asset).read_bytes():
+            raise SystemExit(f"APK {name} differs from the release source")
+    dex = [name for name in files if re.fullmatch(r"classes(?:[0-9]+)?\.dex", name)]
+    if not dex or any(b"sekai.icu/sponsors" in apk.read(name) for name in dex):
+        raise SystemExit("APK contains the old Sponsor URL or is missing DEX code")
     abis = {name.split("/")[1] for name in files if name.startswith("lib/") and name.endswith(".so")}
     if abis != {"arm64-v8a", "x86_64"}:
         raise SystemExit(f"Unexpected APK architectures: {sorted(abis)}")
     for abi in abis:
+        if b'hydra_russian_service' in apk.read(f"lib/{abi}/libbox.so"):
+            raise SystemExit(f"Legacy domain classifier still present for {abi}")
         for library in ("libbox.so", "libhydra_import.so"):
             if f"lib/{abi}/{library}" not in files:
                 raise SystemExit(f"Missing {library} for {abi}")

@@ -6,6 +6,9 @@ import android.util.AtomicFile
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -74,9 +77,9 @@ fun HydraProfileSettings() {
     val noProfile = stringResource(R.string.hydra_empty)
     val remote = stringResource(R.string.hydra_remote)
     HydraGlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.hydra_profile_settings), style = MaterialTheme.typography.titleMedium)
-            TextButton(enabled = !busy, onClick = {
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
                     try {
@@ -92,13 +95,25 @@ fun HydraProfileSettings() {
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { problem = e.localizedMessage } finally { busy = false }
                 }
-            }) { Text(stringResource(R.string.hydra_edit_profile)) }
-            TextButton(onClick = {
+            }) {
+                Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.hydra_edit_profile))
+            }
+            TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
                 try { context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS)) }
                 catch (e: Exception) { problem = e.localizedMessage }
-            }) { Text(stringResource(R.string.hydra_lockdown)) }
-            HydraMobileOptions()
+            }) {
+                Icon(Icons.Outlined.AdminPanelSettings, null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.hydra_lockdown))
+            }
             HydraRelaySettings()
+        }
+    }
+    HydraGlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            HydraMobileOptions()
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -139,7 +154,7 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = { if (!busy) close() },
         modifier = Modifier.hydraGlass(GlassDialogShape), shape = GlassDialogShape,
-        containerColor = HydraPanel.copy(alpha = .88f),
+        containerColor = HydraPanel,
         title = { Text(stringResource(R.string.hydra_profile_settings)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

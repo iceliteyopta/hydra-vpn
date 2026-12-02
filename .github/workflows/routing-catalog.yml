@@ -1,0 +1,50 @@
+name: Update Hydra routing catalog
+on:
+  schedule:
+    - cron: '27 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [rust-android-port]
+    paths:
+      - 'android/catalog/**'
+      - '.github/workflows/routing-catalog.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-hydra-routing-catalog
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: rust-android-port
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          ref: hydra-routing-data
+          path: feed
+      - name: Collect current records from their sources
+        run: |
+          python3 source/android/catalog/build_catalog.py --refresh --version "$(date +%s)" --output "$RUNNER_TEMP/payload.json"
+      - name: Verify the current feed and sign changes
+        env:
+          SIGNING_KEY: ${{ secrets.HYDRA_CATALOG_SIGNING_KEY }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/catalog-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          python3 source/android/catalog/sign_catalog.py \
+            --public-key source/android/overlay/assets/hydra-routing/catalog-public-key.der \
+            --private-key "$key" --payload "$RUNNER_TEMP/payload.json" --output feed/catalog-v1.json
+      - name: Publish the signed catalog
+        working-directory: feed
+        run: |
+          if git diff --quiet -- catalog-v1.json; then exit 0; fi
+          git add -- catalog-v1.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update verified Hydra service domains'
+          git push origin HEAD:refs/heads/hydra-routing-data

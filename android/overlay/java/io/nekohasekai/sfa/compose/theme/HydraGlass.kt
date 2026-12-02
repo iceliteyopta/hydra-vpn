@@ -3,7 +3,6 @@ package io.nekohasekai.sfa.compose.theme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -19,24 +18,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-internal val GlassPanelShape = RoundedCornerShape(22.dp)
-internal val GlassDialogShape = RoundedCornerShape(28.dp)
+internal val GlassPanelShape = RoundedCornerShape(18.dp)
+internal val GlassDialogShape = RoundedCornerShape(20.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun hydraBarColors() = TopAppBarDefaults.topAppBarColors(
-    containerColor = HydraSidebar.copy(alpha = .92f),
+    containerColor = HydraBg,
     scrolledContainerColor = HydraRaised.copy(alpha = .96f),
     titleContentColor = HydraText,
-    actionIconContentColor = HydraCyan,
+    actionIconContentColor = HydraMuted,
 )
 
 // Paint the light field behind the scrolling surfaces once per viewport size.
 internal fun Modifier.hydraBackdrop(): Modifier = drawWithCache {
     val radius = size.minDimension.coerceAtLeast(1f)
-    val cyan = Brush.radialGradient(listOf(HydraCyan.copy(alpha = .17f), Color.Transparent),
+    val cyan = Brush.radialGradient(listOf(HydraCyan.copy(alpha = .055f), Color.Transparent),
         center = Offset(size.width * .04f, size.height * .18f), radius = radius * .85f)
-    val violet = Brush.radialGradient(listOf(HydraViolet.copy(alpha = .19f), Color.Transparent),
+    val violet = Brush.radialGradient(listOf(HydraViolet.copy(alpha = .09f), Color.Transparent),
         center = Offset(size.width * 1.04f, size.height * .58f), radius = radius * .86f)
     onDrawBehind {
         drawRect(HydraBg)
@@ -46,13 +45,10 @@ internal fun Modifier.hydraBackdrop(): Modifier = drawWithCache {
 }
 
 private val panelFill = Brush.linearGradient(
-    0f to HydraRaised.copy(alpha = .74f), .45f to HydraPanel.copy(alpha = .59f),
-    1f to HydraRaised.copy(alpha = .76f),
+    0f to HydraRaised.copy(alpha = .94f), 1f to HydraPanel.copy(alpha = .90f),
 )
 private val panelRim = Brush.linearGradient(
-    0f to HydraText.copy(alpha = .48f), .19f to HydraCyan.copy(alpha = .33f),
-    .48f to HydraBorder.copy(alpha = .65f), .75f to HydraViolet.copy(alpha = .30f),
-    1f to HydraText.copy(alpha = .25f),
+    0f to HydraText.copy(alpha = .19f), .45f to HydraBorder, 1f to HydraViolet.copy(alpha = .15f),
 )
 
 internal fun Modifier.hydraGlass(shape: Shape = GlassPanelShape): Modifier =
@@ -67,25 +63,3 @@ internal fun HydraGlassCard(modifier: Modifier = Modifier, content: @Composable 
         content = content,
     )
 }
-
-// A curved highlight and the two reflected edges keep the power control distinct in both states.
-internal fun Modifier.hydraPowerLens(active: Boolean): Modifier = clip(CircleShape).drawWithCache {
-    val radius = size.minDimension.coerceAtLeast(1f)
-    val lens = Brush.linearGradient(
-        0f to HydraRaised, .5f to HydraPanel, 1f to HydraSidebar,
-        start = Offset.Zero, end = Offset(size.width * .7f, size.height),
-    )
-    val light = Brush.radialGradient(
-        listOf(HydraCyan.copy(alpha = if (active) .42f else .24f), Color.Transparent),
-        center = Offset(size.width * .22f, -size.height * .20f), radius = radius * .95f,
-    )
-    val reflection = Brush.radialGradient(
-        listOf(HydraViolet.copy(alpha = if (active) .44f else .26f), Color.Transparent),
-        center = Offset(size.width * .94f, size.height * 1.15f), radius = radius * .83f,
-    )
-    onDrawBehind {
-        drawRect(lens)
-        drawRect(light)
-        drawRect(reflection)
-    }
-}.border(2.dp, panelRim, CircleShape)

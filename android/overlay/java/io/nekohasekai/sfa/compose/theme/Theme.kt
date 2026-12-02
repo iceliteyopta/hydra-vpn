@@ -23,7 +23,7 @@ val HydraBad = Color(0xfff87171)
 
 private val scheme = darkColorScheme(
     primary = HydraCyan, onPrimary = HydraBg, primaryContainer = HydraCyan.copy(alpha = .15f).compositeOver(HydraPanel), onPrimaryContainer = HydraCyan,
-    secondary = HydraViolet, onSecondary = HydraBg, secondaryContainer = HydraCyan.copy(alpha = .17f).compositeOver(HydraSidebar), onSecondaryContainer = HydraCyan,
+    secondary = HydraViolet, onSecondary = HydraBg, secondaryContainer = HydraViolet.copy(alpha = .17f).compositeOver(HydraSidebar), onSecondaryContainer = HydraText,
     tertiary = HydraGood, onTertiary = HydraBg, background = HydraBg, onBackground = HydraText,
     surface = HydraBg, onSurface = HydraText, surfaceVariant = HydraRaised, onSurfaceVariant = HydraMuted,
     surfaceContainerLowest = HydraBg, surfaceContainerLow = HydraSidebar, surfaceContainer = HydraPanel,

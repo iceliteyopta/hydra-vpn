@@ -1,0 +1,14 @@
+<resources>
+    <string name="hydra_verified_title">Домены приложений</string>
+    <string name="hydra_verified_close">Закрыть</string>
+    <string name="hydra_verified_back">Назад</string>
+    <string name="hydra_verified_intro">Выберите сайты, к которым приложение будет подключаться напрямую. Android проверяет связь приложения с сайтом. Для остальных запросов действуют обычные правила.</string>
+    <string name="hydra_verified_none">Приложения с подходящими подтверждёнными доменами не найдены</string>
+    <string name="hydra_verified_saved">Выбор сохранён</string>
+    <string name="hydra_verified_read_error">Не удалось прочитать настройки подтверждённых доменов.</string>
+    <string name="hydra_verified_save_error">Приложение или его настройки изменились. Проверьте текущий выбор и повторите сохранение.</string>
+    <string name="hydra_verified_stale">Сохранённый выбор не действует. Приложение или его сертификат изменились либо Android больше не подтверждает его домены.</string>
+    <string name="hydra_verified_all">Все подтверждённые домены</string>
+    <string name="hydra_verified_future">При следующем подключении добавить новые сайты, подтверждённые для приложения с той же подписью.</string>
+    <string name="hydra_verified_subtitle">Прямой маршрут к выбранным сайтам</string>
+</resources>

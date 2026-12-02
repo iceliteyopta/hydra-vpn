@@ -1,4 +1,7 @@
 <resources>
+    <string name="hydra_select_profile">Switch profile</string>
+    <string name="hydra_vpn_connection">VPN connection</string>
+    <string name="hydra_active_profile">Active profile</string>
     <string name="hydra_no_download_handler">Could not open the APK link. You can copy it and open it in a browser.</string>
     <string name="hydra_copy_download_link">Copy link</string>
     <string name="hydra_relay_title">Hysteria2 relay</string>
@@ -46,4 +49,5 @@
     <string name="hydra_latest">Hydra is up to date.</string>
     <string name="hydra_check_failed">Could not check GitHub.</string>
     <string name="hydra_download">Download APK</string>
+    <string name="hydra_advanced_settings">Advanced settings</string>
 </resources>

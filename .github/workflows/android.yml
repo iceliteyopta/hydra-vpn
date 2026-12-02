@@ -58,6 +58,15 @@ jobs:
           java -cp "$jar:$android_jar:$RUNNER_TEMP/routing-checks.jar" HydraRoutingTestKt
           java -cp "$jar:$RUNNER_TEMP/routing-checks.jar" HydraSmartRoutingTestKt
           java -cp "$RUNNER_TEMP/routing-checks.jar" io.nekohasekai.sfa.bg.HydraTimeoutRecoveryTestKt
+          kotlinc -cp "$jar" -include-runtime -d "$RUNNER_TEMP/catalog-tests.jar" \
+            android/overlay/java/io/nekohasekai/sfa/bg/HydraCatalogStore.kt android/tests/HydraCatalogTest.kt
+          java -cp "$RUNNER_TEMP/catalog-tests.jar:$jar" io.nekohasekai.sfa.bg.HydraCatalogTestKt android/overlay/assets/hydra-routing
+          guava="$RUNNER_TEMP/guava-33.6.0-android.jar"
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/google/guava/guava/33.6.0-android/guava-33.6.0-android.jar -o "$guava"
+          echo "9532ca9ba8aceb4cd2067171f981c799988b7f5844e3e274811a3bb757034bc4  $guava" | sha256sum -c -
+          kotlinc -cp "$jar:$android_jar:$guava" -include-runtime -d "$RUNNER_TEMP/verified-app-tests.jar" \
+            android/overlay/java/io/nekohasekai/sfa/bg/HydraVerifiedApps.kt android/tests/HydraVerifiedAppsTest.kt
+          java -cp "$RUNNER_TEMP/verified-app-tests.jar:$jar:$android_jar:$guava" HydraVerifiedAppsTestKt
       - run: bash android/build.sh
         env:
           HYDRA_ANDROID_KEYSTORE: ${{ secrets.HYDRA_ANDROID_KEYSTORE }}
@@ -97,6 +106,7 @@ jobs:
           path: |
             hydra-android-connected.png
             hydra-android-settings.png
+            hydra-android-routing.png
             handoff-stream.txt
             side-stream.txt
             test-server.log

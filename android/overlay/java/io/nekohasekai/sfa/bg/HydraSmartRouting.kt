@@ -8,7 +8,6 @@ data class HydraSmartPolicy(
     val mode: String = "profile",
     val vpnApps: Set<String> = emptySet(),
     val directApps: Set<String> = emptySet(),
-    val inferRussian: Boolean = true,
     val selectedApps: Set<String> = emptySet(),
 )
 
@@ -69,6 +68,12 @@ internal object HydraSmartRouting {
         rules.put(listed)
     }
 
+    private fun appendVerifiedHosts(rules: JSONArray, hostsByPackage: Map<String, Set<String>>, key: String, direct: String) {
+        for ((pkg, hosts) in hostsByPackage) {
+            if (hosts.isNotEmpty()) rules.put(rule("package_name", pkg, key, direct).put("domain", JSONArray(hosts.sorted())))
+        }
+    }
+
     private fun canReuseDnsHost(raw: String): Boolean {
         val host = raw.lowercase().trimEnd('.').removeSurrounding("[", "]")
         if (':' !in host && !host.all { it.isDigit() || it == '.' }) {
@@ -86,6 +91,8 @@ internal object HydraSmartRouting {
         original: String,
         policy: HydraSmartPolicy,
         ownPackage: String,
+        catalogHosts: List<String> = emptyList(),
+        verifiedHosts: Map<String, Set<String>> = emptyMap(),
         loadGeo: () -> JSONObject,
     ): String {
         if (policy.mode == "profile") return original
@@ -114,6 +121,12 @@ internal object HydraSmartRouting {
             outbounds.put(JSONObject().put("type", "direct").put("tag", it))
         }
         val geo = if (regional) loadGeo() else null
+        if (geo != null && catalogHosts.isNotEmpty()) {
+            val exact = geo.getJSONArray("domain")
+            val names = (0 until exact.length()).mapTo(linkedSetOf(), exact::getString)
+            names.addAll(catalogHosts)
+            geo.put("domain", JSONArray(names.toList()))
+        }
         val source = route.list("rules").objects()
         val rules = JSONArray()
         if (source.none { it.optString("action") == "sniff" && it.length() == 1 }) {
@@ -136,21 +149,21 @@ internal object HydraSmartRouting {
         }
         if (geo != null) {
             appendAppPolicy(rules, policy, "outbound", vpn, direct)
+            appendVerifiedHosts(rules, verifiedHosts, "outbound", direct)
             appendDomains(rules, geo, "outbound", direct)
             val addresses = geo.getJSONArray("ip_cidr")
             require(addresses.length() > 0) { "Russian IP list is empty" }
             rules.put(rule("ip_cidr", addresses, "outbound", direct))
-            if (policy.inferRussian) rules.put(rule("hydra_russian_service", true, "outbound", direct))
-            if (policy.vpnApps.isNotEmpty() || policy.directApps.isNotEmpty()) route.put("find_process", true)
+            if (policy.vpnApps.isNotEmpty() || policy.directApps.isNotEmpty() || verifiedHosts.isNotEmpty()) route.put("find_process", true)
         }
         route.put("rules", rules).put("final", vpn)
-        configureDns(config, route, policy, geo, vpn)
+        configureDns(config, route, policy, geo, vpn, verifiedHosts)
         return config.toString()
     }
 
     private fun configureDns(
         config: JSONObject, route: JSONObject, policy: HydraSmartPolicy, geo: JSONObject?,
-        vpn: String,
+        vpn: String, verifiedHosts: Map<String, Set<String>>,
     ) {
         val dns = config.section("dns")
         val servers = dns.list("servers")
@@ -185,8 +198,8 @@ internal object HydraSmartRouting {
         previous.filter { it.optString("action") in setOf("reject", "predefined", "route-options") }.forEach { rules.put(it) }
         if (geo != null) {
             appendAppPolicy(rules, policy, "server", tunnelDns, local)
+            appendVerifiedHosts(rules, verifiedHosts, "server", local)
             appendDomains(rules, geo, "server", local)
-            if (policy.inferRussian) rules.put(rule("hydra_russian_service", true, "server", local))
             // A shared CDN address can serve unrelated hosts. Use the name from this connection.
             dns.put("reverse_mapping", false)
         }

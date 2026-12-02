@@ -1,4 +1,7 @@
 <resources>
+    <string name="hydra_select_profile">Сменить профиль</string>
+    <string name="hydra_vpn_connection">VPN-подключение</string>
+    <string name="hydra_active_profile">Активный профиль</string>
     <string name="error_missing_vpn_permission">Чтобы запустить Hydra, разрешите VPN-подключение в системном окне Android.</string>
     <string name="hydra_no_download_handler">Не удалось открыть ссылку на APK. Её можно скопировать и открыть в браузере.</string>
     <string name="hydra_copy_download_link">Скопировать ссылку</string>
@@ -47,4 +50,5 @@
     <string name="hydra_latest">Установлена актуальная версия Hydra.</string>
     <string name="hydra_check_failed">Не удалось проверить GitHub.</string>
     <string name="hydra_download">Скачать APK</string>
+    <string name="hydra_advanced_settings">Расширенные настройки</string>
 </resources>

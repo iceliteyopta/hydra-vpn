@@ -1,18 +1,14 @@
 <resources>
-    <string name="hydra_smart_title">Умная маршрутизация</string>
-    <string name="hydra_smart_mode">Режим маршрутизации</string>
-    <string name="hydra_smart_profile">По правилам профиля</string>
-    <string name="hydra_smart_ru">Российский трафик напрямую</string>
-    <string name="hydra_smart_selective">Только выбранные приложения через VPN</string>
-    <string name="hydra_smart_profile_hint">Используются правила выбранного профиля и настройки прокси для отдельных приложений.</string>
-    <string name="hydra_smart_ru_hint">Домены в российских зонах, известные сервисы и IP-диапазоны, зарегистрированные в России, открываются напрямую. Списки определяют регион приблизительно и обновляются вместе с Hydra. Остальной трафик идёт через VPN.</string>
-    <string name="hydra_smart_selective_hint">Через VPN идут выбранные приложения и сама Hydra. Остальные, включая новые, выходят напрямую. Android может их заблокировать, если включена блокировка соединений без VPN.</string>
-    <string name="hydra_smart_local_model">Распознавать незнакомые домены на устройстве</string>
-    <string name="hydra_smart_model_hint">Локальный ИИ обновляется вместе с Hydra и распознаёт дополнительные российские домены. При неуверенном результате используется VPN.</string>
-    <string name="hydra_smart_ru_priority">Ручной выбор для приложения имеет приоритет над автоматикой. Явные блокировки из профиля продолжают действовать.</string>
-    <string name="hydra_smart_overrides">В этом режиме используется свой список приложений вместо списка из настроек прокси.</string>
+    <string name="hydra_smart_title">Маршрутизация</string>
+    <string name="hydra_smart_profile">Правила профиля</string>
+    <string name="hydra_smart_ru">Российские сервисы</string>
+    <string name="hydra_smart_selective">Выбранные приложения</string>
+    <string name="hydra_smart_profile_hint">Маршруты из активного профиля и настройки VPN для приложений.</string>
+    <string name="hydra_smart_ru_hint">Российские домены, сайты из каталога и российские IP идут напрямую. Остальное — через VPN.</string>
+    <string name="hydra_smart_selective_hint">Только выбранные приложения используют VPN.</string>
+    <string name="hydra_smart_ru_priority">Выбор действует для всех соединений приложения. Блокировки из профиля сохраняются.</string>
     <string name="hydra_smart_next">Изменения вступят в силу при следующем подключении.</string>
-    <string name="hydra_smart_apps">Выбрать приложения</string>
+    <string name="hydra_smart_apps">Правила приложений</string>
     <string name="hydra_smart_counts">Через VPN: %1$d · Напрямую: %2$d</string>
     <string name="hydra_smart_selected_count">Выбрано приложений: %1$d</string>
     <string name="hydra_smart_search">Поиск установленных приложений</string>
@@ -29,4 +25,5 @@
     <string name="hydra_smart_read_error">Не удалось прочитать сохранённые настройки. Выберите режим и сохраните его ещё раз.</string>
     <string name="hydra_smart_save_error">Не удалось сохранить настройки. Попробуйте ещё раз.</string>
     <string name="hydra_smart_apps_error">Не удалось загрузить список приложений. Сохранённые исключения доступны.</string>
+    <string name="hydra_smart_selective_apps_hint">Остальные приложения идут напрямую. Android может их заблокировать при запрете соединений без VPN.</string>
 </resources>

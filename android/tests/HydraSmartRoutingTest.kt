@@ -24,8 +24,9 @@ private val base = """
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 private fun JSONObject.strings(key: String) = getJSONArray(key).let { a -> (0 until a.length()).map(a::getString) }
 private fun JSONObject.rules(key: String) = getJSONObject(key).getJSONArray("rules").objects()
-private fun prepare(policy: HydraSmartPolicy, profile: String = base): JSONObject =
-    JSONObject(HydraSmartRouting.prepare(profile, policy, app) {
+private fun prepare(policy: HydraSmartPolicy, profile: String = base, catalog: List<String> = emptyList(),
+    verified: Map<String, Set<String>> = emptyMap()): JSONObject =
+    JSONObject(HydraSmartRouting.prepare(profile, policy, app, catalog, verified) {
         check(policy.mode == "ru")
         JSONObject(File("android/overlay/assets/hydra-routing/ru.json").readText())
     })
@@ -53,8 +54,7 @@ fun main() {
         check(unknownOwner.getString("package_name_regex") == ".+" && unknownOwner.getBoolean("invert") && unknownOwner.getString(key) == tunnel)
         val listed = rules[firstApp + 3]
         check(listOf("ru", "xn--p1ai").all { it in listed.strings("domain_suffix") } && listed.getString(key) == bypass)
-        val inferred = rules[if (route) firstApp + 5 else firstApp + 4]
-        check(inferred.getBoolean("hydra_russian_service") && inferred.getString(key) == bypass)
+        check(rules.none { it.has("hydra_russian_service") })
         check(ru.getJSONObject(field).getString("final") == tunnel)
         if (route) {
             val ip = rules[firstApp + 4]
@@ -70,8 +70,17 @@ fun main() {
         val dns = prepare(settings, base.replace("9.9.9.9", local)).getJSONObject("dns")
         check(dns.getJSONArray("servers").objects().single { it.optString("detour") == "VPN" }.getString("server") == "1.1.1.1")
     }
-    val manual = prepare(settings.copy(inferRussian = false))
-    for (field in listOf("dns", "route")) check(manual.rules(field).none { it.has("hydra_russian_service") })
+
+    val enriched = prepare(settings, catalog = listOf("first-party.example"), verified = mapOf("trust.app" to setOf("app-only.example")))
+    for (field in listOf("dns", "route")) {
+        val rules = enriched.rules(field)
+        val associated = rules.single { it.optString("package_name") == "trust.app" }
+        val global = rules.single { it.has("domain_suffix") }
+        check(associated.strings("domain") == listOf("app-only.example") && !associated.has("domain_suffix"))
+        check("app-only.example" !in global.strings("domain") && "first-party.example" in global.strings("domain"))
+        check("first-party.example" !in global.strings("domain_suffix"))
+        check(rules.indexOf(associated) > rules.indexOfFirst { it.has("package_name_regex") })
+    }
 
     for (selected in listOf(emptySet(), setOf("selected.one"))) {
         val only = prepare(settings.copy(mode = "selective", selectedApps = selected))

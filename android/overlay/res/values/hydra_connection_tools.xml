@@ -1,0 +1,24 @@
+<resources>
+    <string name="hydra_diag_title">Connection diagnostics</string>
+    <string name="hydra_diag_copy">Copy report</string>
+    <string name="hydra_diag_close">Close</string>
+    <string name="hydra_diag_copied">Report copied</string>
+    <string name="hydra_diag_service">Hydra connection</string>
+    <string name="hydra_diag_transport">Network</string>
+    <string name="hydra_diag_validated">Internet verified by Android</string>
+    <string name="hydra_diag_mode">Saved routing mode</string>
+    <string name="hydra_diag_unknown">Unknown</string>
+    <string name="hydra_diag_none">No active network</string>
+    <string name="hydra_diag_wifi">Wi-Fi</string>
+    <string name="hydra_diag_cellular">Mobile network</string>
+    <string name="hydra_diag_ethernet">Ethernet</string>
+    <string name="hydra_diag_bluetooth">Bluetooth</string>
+    <string name="hydra_diag_multiple">Multiple networks</string>
+    <string name="hydra_diag_yes">Yes</string>
+    <string name="hydra_diag_no">No</string>
+    <string name="hydra_tile_add">Add Quick Settings tile</string>
+    <string name="hydra_tile_unavailable">Quick Settings tile unavailable</string>
+    <string name="hydra_tile_added">Hydra tile added</string>
+    <string name="hydra_tile_present">Hydra tile already added</string>
+    <string name="hydra_tile_declined">Hydra tile was not added</string>
+</resources>

@@ -2,6 +2,7 @@
 """Exercise the signed universal APK through its Android UI and VPN service."""
 import base64
 import json
+import os
 import re
 import secrets
 import select
@@ -19,6 +20,7 @@ PACKAGE = "io.github.iceliteyopta.hydra.vpn"
 PROBE = "io.github.iceliteyopta.hydra.test"
 CONTROL = "io.github.iceliteyopta.hydra.control"
 NEUTRAL = "io.github.iceliteyopta.hydra.neutral"
+NEIGHBOR = "io.github.iceliteyopta.hydra.neighbor"
 
 
 def adb(*args):
@@ -61,16 +63,27 @@ def tap(node):
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
 
+def named(node, name):
+    return name in node.get("text", "").splitlines() or name in node.get("content-desc", "").splitlines()
+
+
 def label(name):
-    return wait_for(lambda n: n.get("text") == name and n.get("package") == PACKAGE)
+    return wait_for(lambda n: named(n, name) and n.get("package") == PACKAGE)
 
 
-def scroll_to(text):
+def scroll_to(text, *, within_row=False):
+    def matches(node):
+        if node.get("package") != PACKAGE:
+            return False
+        if within_row:
+            return text in node.get("text", "") or text in node.get("content-desc", "")
+        return named(node, text)
+
     for downward in (True, False):
         previous = None
         for _ in range(12):
             visible = [n for n in nodes() if n.get("package") == PACKAGE]
-            node = next((n for n in visible if n.get("text") == text), None)
+            node = next((n for n in visible if matches(n)), None)
             if node is not None:
                 return node.attrib
             area = next((n for n in visible if n.get("scrollable") == "true"), None)
@@ -84,7 +97,46 @@ def scroll_to(text):
             top, bottom = y1 + margin, y2 - margin
             start, end = (bottom, top) if downward else (top, bottom)
             adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "380")
-    return label(text)
+    return wait_for(matches)
+
+def check_diagnostics_and_tile():
+    tap(scroll_to("Connection diagnostics"))
+    label("Copy report")
+    tap(label("Copy report"))
+    tap(label("Close"))
+    label("Connected")
+    # The system, rather than the app, owns tile installation and the user's confirmation.
+    tap(scroll_to("Add Quick Settings tile"))
+    confirm = wait_for(lambda n: n.get("package") == "com.android.systemui" and
+                       n.get("text", "").strip().lower() in {"add", "add tile"})
+    tap(confirm)
+    component = PACKAGE + "/io.nekohasekai.sfa.bg.TileService"
+    deadline = time.monotonic() + 15
+    while component not in adb("shell", "settings", "get", "secure", "sysui_qs_tiles"):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("SystemUI did not pin the Hydra tile")
+        time.sleep(.5)
+    print("Verified local diagnostics and user-confirmed Android tile placement", flush=True)
+
+
+
+def check_settings_footer():
+    scroll_to("Source Code")
+    previous = None
+    for _ in range(5):
+        visible = [n for n in nodes() if n.get("package") == PACKAGE]
+        labels = [(n.get("text"), n.get("bounds")) for n in visible if n.get("text")]
+        assert all(text != "Sponsor" for text, _ in labels), "Sponsor still appears in Settings"
+        area = next((n for n in visible if n.get("scrollable") == "true"), None)
+        if area is None or labels == previous:
+            assert any(text == "Source Code" for text, _ in labels), "Unexpected end of Settings"
+            return
+        previous = labels
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", area.get("bounds")))
+        x = str((x1 + x2) // 2)
+        margin = max(20, (y2 - y1) // 6)
+        adb("shell", "input", "swipe", x, str(y2 - margin), x, str(y1 + margin), "380")
+    raise RuntimeError("Could not reach the end of Settings")
 
 
 def set_field(value):
@@ -164,18 +216,16 @@ def expect_app_route(package, expected, host="unrelated-hydra-fixture.invalid"):
 
 def set_routing_mode(current, target, choices=(), saved_count=None):
     tap(label("Settings"))
-    tap(scroll_to("Smart routing"))
-    tap(label(current))
-    tap(label(target))
+    scroll_to(current)
+    tap(scroll_to("Routing"))
+    tap(scroll_to(target))
     if saved_count is not None:
         scroll_to(saved_count)
     if choices:
-        tap(scroll_to("Choose apps"))
+        tap(scroll_to("App rules"))
         set_field("Hydra route")
         for app, override in choices:
-            row = wait_for(lambda n: n.get("package") == PACKAGE and
-                           (app in n.get("text", "") or app in n.get("content-desc", "")))
-            tap(row)
+            tap(scroll_to(app, within_row=True))
             if override:
                 tap(label(override))
         tap(label("Done"))
@@ -195,12 +245,70 @@ def check_package_routes(probes):
     label("Disconnected")
 
 
+def configure_verified_app(choice):
+    tap(label("Settings"))
+    tap(scroll_to("Routing"))
+    tap(scroll_to("Verified app domains"))
+    set_field("route neutral")
+    tap(scroll_to(NEUTRAL, within_row=True))
+    tap(scroll_to(choice))
+    tap(label("Save"))
+    tap(label("Close"))
+    tap(label("Save"))
+    tap(label("Dashboard"))
+
+
+def verify_app_hosts(*hosts):
+    # Test fixture only. Inject the same system state exposed after a
+    # successful Digital Asset Links verification, without depending on DNS.
+    adb("shell", "pm", "set-app-links", "--package", NEUTRAL, "1", *hosts)
+    state = adb("shell", "pm", "get-app-links", NEUTRAL)
+    for host in hosts:
+        assert re.search(rf"^\s*{re.escape(host)}: verified\s*$", state, flags=re.MULTILINE), state
+
+
+def check_verified_apps():
+    one, two, new, user = (name + ".hydra-dal.example.com" for name in ("one", "two", "new", "user"))
+    shared = "hydra-dal-ci.github.io"
+    verify_app_hosts(one, two, shared)
+    adb("shell", "pm", "set-app-links-user-selection", "--user", "0", "--package", NEUTRAL, "true", user)
+    configure_verified_app(one)
+    check_package_routes(((NEUTRAL, "direct", one), (NEIGHBOR, "vpn", one), (NEUTRAL, "vpn", two),
+                          (NEUTRAL, "vpn", "child." + one), (NEUTRAL, "vpn", user)))
+
+    configure_verified_app("All verified domains")
+    verify_app_hosts(new)
+    tap(label("Connect"))
+    label("Connected")
+    expect_app_route(NEUTRAL, "direct", new)
+    expect_app_route(NEIGHBOR, "vpn", new)
+    expect_app_route(NEUTRAL, "vpn", user)
+    expect_app_route(NEUTRAL, "vpn", shared)
+    # Replace the identity with a different signing key during an active VPN.
+    # This package again owns the exact same Android-verified hosts.
+    adb("uninstall", NEUTRAL)
+    adb("install", "-t", os.environ["HYDRA_REPLACEMENT_PROBE"])
+    verify_app_hosts(one, new)
+    deadline = time.monotonic() + 45
+    while True:
+        try:
+            expect_app_route(NEUTRAL, "vpn", one)
+            break
+        except (RuntimeError, AssertionError):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
+    tap(label("Disconnect"))
+    label("Disconnected")
+    check_package_routes(((NEUTRAL, "vpn", new), (NEIGHBOR, "vpn", one)))
+
+
 def check_smart_routing():
-    selective = "Selected apps via VPN"
-    russian = "Russian traffic directly"
+    selective = "Selected apps"
+    russian = "Russian services"
     domestic = "hydra-fixture.example.ru"
     foreign = "unrelated-hydra-fixture.invalid"
-    model_host = "www.sbernovosti.com"
+    catalog_host = "bioinf.me"
     selected_probes = ((PROBE, "vpn", domestic), (CONTROL, "direct", foreign))
     with route_markers():
         expect_app_route(CONTROL, "direct")
@@ -210,7 +318,7 @@ def check_smart_routing():
         adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
         label("HydraNew")
         tap(label("Settings"))
-        tap(scroll_to("Smart routing"))
+        tap(scroll_to("Routing"))
         label(selective)
         scroll_to("Selected apps: 1")
         tap(label("Cancel"))
@@ -223,13 +331,15 @@ def check_smart_routing():
                          ("Hydra route control", "Via VPN")], saved_count="Via VPN: 0 · Direct: 0")
         check_package_routes(((PROBE, "direct", foreign), (CONTROL, "vpn", domestic),
                               (NEUTRAL, "direct", domestic), (NEUTRAL, "vpn", foreign),
-                              (NEUTRAL, "direct", model_host)))
+                              (NEUTRAL, "direct", catalog_host), (NEUTRAL, "vpn", "child." + catalog_host)))
         tap(label("Settings"))
-        tap(scroll_to("Smart routing"))
-        tap(scroll_to("Classify unfamiliar domains on this device"))
-        tap(label("Save"))
+        tap(scroll_to("Routing"))
+        scroll_to("Domain catalog")
+        with open("hydra-android-routing.png", "wb") as screenshot:
+            subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
+        tap(label("Cancel"))
         tap(label("Dashboard"))
-        check_package_routes(((NEUTRAL, "vpn", model_host), (NEUTRAL, "direct", domestic)))
+        check_verified_apps()
         set_routing_mode(russian, selective, saved_count="Selected apps: 1")
         check_package_routes(selected_probes)
         set_routing_mode(selective, "Profile rules")
@@ -404,7 +514,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2503, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2504, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()
@@ -421,6 +531,7 @@ label("Connected")
 with open("hydra-android-connected.png", "wb") as output:
     subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=output, check=True)
 check_network_handover()
+check_diagnostics_and_tile()
 tap(label("Disconnect"))
 label("Disconnected")
 
@@ -481,10 +592,10 @@ class GithubConnect(socketserver.StreamRequestHandler):
         request = self.rfile.readline(4096).split()
         while self.rfile.readline(4096).strip():
             pass
-        if request[:2] != [b"CONNECT", b"api.github.com:443"]:
+        if len(request) < 2 or request[0] != b"CONNECT" or request[1] not in {b"api.github.com:443", b"raw.githubusercontent.com:443"}:
             self.wfile.write(b"HTTP/1.1 403 Forbidden\r\n\r\n")
             return
-        with socket.create_connection(("api.github.com", 443), timeout=10) as upstream:
+        with socket.create_connection((request[1].decode().split(":")[0], 443), timeout=10) as upstream:
             self.wfile.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             peers = [self.connection, upstream]
             while True:
@@ -507,7 +618,20 @@ time.sleep(2)
 tap(scroll_to("Check for update"))
 label("Hydra is up to date.")
 tap(label("OK"))
+# Compare the UI with the independent public feed while Android verifies TLS and the embedded key.
+import urllib.request
+feed_url = "https://raw.githubusercontent.com/iceliteyopta/hydra-vpn/hydra-routing-data/catalog-v1.json"
+with urllib.request.urlopen(feed_url, timeout=15) as reply:
+    feed = json.loads(base64.b64decode(json.load(reply)["payload"]))
+tap(scroll_to("Routing"))
+tap(scroll_to("Russian services"))
+tap(scroll_to("Update domain catalog"))
+domain_count = f"{len(feed['domains'])} domains"
+wait_for(lambda n: domain_count in n.get("text", "") and n.get("package") == PACKAGE)
+tap(label("Cancel"))
+print("Verified Android refresh from the signed public domain feed", flush=True)
 adb("shell", "settings", "put", "global", "http_proxy", ":0")
+check_settings_footer()
 tap(label("Dashboard"))
 # Import a multi-tunnel fixture using Android's file picker. Neither tunnel
 # name has any special meaning to the client. Only the first gets a relay.

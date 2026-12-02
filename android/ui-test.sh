@@ -8,25 +8,47 @@ javac --release 8 -cp "$platform" -d "$input_tool/classes" android/tests/HydraTe
 "$build_tools/d8" --min-api 26 --lib "$platform" --output "$input_tool" "$input_tool/classes/io/github/iceliteyopta/hydra/test/"*.class
 keytool -genkeypair -noprompt -keystore "$input_tool/test.p12" -storepass android -keypass android -alias input -keyalg RSA -keysize 2048 -validity 2 -dname CN=HydraTest
 
+export HYDRA_REPLACEMENT_PROBE="$input_tool/replacement.apk"
 install_probe() {
     local package=$1 label=$2 apk="$input_tool/$1.apk"
+    local links=""
+    if [[ "$package" == io.github.iceliteyopta.hydra.neutral ]]; then
+        links='<activity android:name="android.app.Activity" android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="one.hydra-dal.example.com"/>
+                <data android:host="two.hydra-dal.example.com"/>
+                <data android:host="new.hydra-dal.example.com"/>
+                <data android:host="user.hydra-dal.example.com"/>
+                <data android:host="hydra-dal-ci.github.io"/>
+            </intent-filter>
+        </activity>'
+    fi
     cat > "$input_tool/AndroidManifest.xml" <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="$label" android:hasCode="true" android:testOnly="true"/>
+    <application android:label="$label" android:hasCode="true" android:testOnly="true">$links</application>
     <instrumentation android:name="io.github.iceliteyopta.hydra.test.HydraTextInput" android:targetPackage="$package"/>
     <instrumentation android:name="io.github.iceliteyopta.hydra.test.HydraRouteProbe" android:targetPackage="$package"/>
 </manifest>
 XML
     "$build_tools/aapt2" link -I "$platform" --manifest "$input_tool/AndroidManifest.xml" -o "$apk"
     zip -q -j "$apk" "$input_tool/classes.dex"
+    if [[ -n "$links" ]]; then
+        keytool -genkeypair -noprompt -keystore "$input_tool/replacement.p12" -storepass android -keypass android -alias replacement -keyalg RSA -keysize 2048 -validity 2 -dname CN=HydraReplacement
+        "$build_tools/apksigner" sign --ks "$input_tool/replacement.p12" --ks-pass pass:android --out "$HYDRA_REPLACEMENT_PROBE" "$apk"
+    fi
     "$build_tools/apksigner" sign --ks "$input_tool/test.p12" --ks-pass pass:android "$apk"
     adb install -t "$apk"
 }
 install_probe io.github.iceliteyopta.hydra.test "Hydra route probe"
 install_probe io.github.iceliteyopta.hydra.control "Hydra route control"
 install_probe io.github.iceliteyopta.hydra.neutral "Hydra route neutral"
+install_probe io.github.iceliteyopta.hydra.neighbor "Hydra route neighbor"
 engine=sing-box-1.14.4-linux-amd64
 curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/$engine.tar.gz" | tar -xz
 openssl req -x509 -newkey rsa:2048 -nodes -keyout test.key -out test.crt -days 1 -subj /CN=hydra-test
@@ -47,8 +69,8 @@ adb shell settings put global mobile_data_always_on 1
 adb shell svc data enable
 adb shell svc wifi enable
 adb shell cmd wifi connect-network AndroidWifi open
-curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2503/Hydra-Mobile.apk -o previous.apk
-echo '25cf3d6e1edfbb9518c17c665541c81795eacf65b328649cab4f5d86d12c9cf5  previous.apk' | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2504/Hydra-Mobile.apk -o previous.apk
+echo 'b04afa4f758921fdfe81125ac8603e88879845a57f81f268af92c4a48ae7d4a6  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then

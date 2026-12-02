@@ -1,0 +1,24 @@
+<resources>
+    <string name="hydra_diag_title">Диагностика подключения</string>
+    <string name="hydra_diag_copy">Скопировать отчёт</string>
+    <string name="hydra_diag_close">Закрыть</string>
+    <string name="hydra_diag_copied">Отчёт скопирован</string>
+    <string name="hydra_diag_service">Подключение Hydra</string>
+    <string name="hydra_diag_transport">Сеть</string>
+    <string name="hydra_diag_validated">Android подтвердил доступ в интернет</string>
+    <string name="hydra_diag_mode">Сохранённый режим маршрутизации</string>
+    <string name="hydra_diag_unknown">Неизвестно</string>
+    <string name="hydra_diag_none">Нет активной сети</string>
+    <string name="hydra_diag_wifi">Wi-Fi</string>
+    <string name="hydra_diag_cellular">Мобильная сеть</string>
+    <string name="hydra_diag_ethernet">Ethernet</string>
+    <string name="hydra_diag_bluetooth">Bluetooth</string>
+    <string name="hydra_diag_multiple">Несколько сетей</string>
+    <string name="hydra_diag_yes">Да</string>
+    <string name="hydra_diag_no">Нет</string>
+    <string name="hydra_tile_add">Добавить плитку Hydra</string>
+    <string name="hydra_tile_unavailable">Не удалось добавить плитку</string>
+    <string name="hydra_tile_added">Плитка Hydra добавлена</string>
+    <string name="hydra_tile_present">Плитка Hydra уже добавлена</string>
+    <string name="hydra_tile_declined">Плитка Hydra не добавлена</string>
+</resources>

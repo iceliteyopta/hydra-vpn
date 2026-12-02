@@ -68,7 +68,7 @@ internal fun HydraRelaySettings() {
         val close = { profile = null }
         AlertDialog(onDismissRequest = { if (!busy) close() },
             modifier = Modifier.hydraGlass(GlassDialogShape), shape = GlassDialogShape,
-            containerColor = HydraPanel.copy(alpha = .88f),
+            containerColor = HydraPanel,
             title = { Text(stringResource(R.string.hydra_relay_title)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice(stringResource(R.string.hydra_relay_tunnel), tag, choices.keys.toList(), enabled = !busy) { tag = it }

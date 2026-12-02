@@ -1,0 +1,14 @@
+<resources>
+    <string name="hydra_verified_title">Verified app domains</string>
+    <string name="hydra_verified_close">Close</string>
+    <string name="hydra_verified_back">Back</string>
+    <string name="hydra_verified_intro">Choose which sites an app can reach directly. Android verifies the app’s link to each site. Other requests follow your routing rules.</string>
+    <string name="hydra_verified_none">No matching apps with eligible verified domains</string>
+    <string name="hydra_verified_saved">Saved choice</string>
+    <string name="hydra_verified_read_error">Could not read verified app choices.</string>
+    <string name="hydra_verified_save_error">The app or its settings changed. Review the current choices and try again.</string>
+    <string name="hydra_verified_stale">The saved choice is inactive. The app or its signing certificate changed, or Android no longer verifies its domains.</string>
+    <string name="hydra_verified_all">All verified domains</string>
+    <string name="hydra_verified_future">Include new sites verified for this signed app on the next connection.</string>
+    <string name="hydra_verified_subtitle">Send selected app links directly</string>
+</resources>

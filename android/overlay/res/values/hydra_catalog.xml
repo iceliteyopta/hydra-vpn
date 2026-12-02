@@ -1,0 +1,10 @@
+<resources>
+    <string name="hydra_catalog_version">%1$s · %2$d domains</string>
+    <string name="hydra_catalog_refresh">Update domain catalog</string>
+    <string name="hydra_catalog_busy">Update in progress.</string>
+    <string name="hydra_catalog_current">Up to date.</string>
+    <string name="hydra_catalog_updated">Updated. Applies the next time you connect.</string>
+    <string name="hydra_catalog_failed">Update failed. Using the saved catalog.</string>
+    <string name="hydra_catalog_missing">Catalog unavailable. Built-in rules apply.</string>
+    <string name="hydra_catalog_title">Domain catalog</string>
+</resources>

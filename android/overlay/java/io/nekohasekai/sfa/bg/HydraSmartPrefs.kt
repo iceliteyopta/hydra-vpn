@@ -29,7 +29,6 @@ object HydraSmartPrefs {
         return HydraSmartPolicy(
             mode = json.getString("mode").also { require(it in setOf("profile", "ru", "selective")) },
             vpnApps = packages("vpnApps"), directApps = packages("directApps"),
-            inferRussian = json.getBoolean("inferRussian"),
             selectedApps = packages("selectedApps"),
         )
     }
@@ -40,7 +39,7 @@ object HydraSmartPrefs {
             .put("vpnApps", JSONArray(policy.vpnApps.sorted()))
             .put("directApps", JSONArray((policy.directApps - policy.vpnApps).sorted()))
             .put("selectedApps", JSONArray(policy.selectedApps.sorted()))
-            .put("inferRussian", policy.inferRussian).toString().toByteArray(Charsets.UTF_8)
+            .toString().toByteArray(Charsets.UTF_8)
         val target = File(context.filesDir, filename)
         val pending = File.createTempFile("hydra-policy-", ".tmp", context.filesDir)
         try {
