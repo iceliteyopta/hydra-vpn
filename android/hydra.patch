@@ -27,54 +27,41 @@ index 85b7869..a8ba5e9 100644
      }
  
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 11174c0..b46152d 100644
+index 11174c0..646c760 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -79,6 +79,70 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -72,13 +72,51 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+         }
+     }
+ 
+-    var fileDescriptor: ParcelFileDescriptor? = null
++    @Volatile var fileDescriptor: ParcelFileDescriptor? = null
+ 
+     private val status = MutableLiveData(Status.Stopped)
+     private val binder = ServiceBinder(status)
      private val notification = ServiceNotification(status, service)
      private lateinit var commandServer: CommandServer
      private val idleModeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-+    private val timeoutHistory = mutableMapOf<String, java.util.ArrayDeque<Long>>()
-+    private var nextRecovery = 0L
-+    private val lastRelayCheck = mutableMapOf<String, Long>()
-+    @Volatile private var relayOwners: Map<String, String> = emptyMap()
-+    private var tunnelTags = emptySet<String>()
++    private val timeoutRecovery = HydraTimeoutRecovery()
 +    private val recoveryClient = io.nekohasekai.sfa.utils.CommandClient(idleModeScope,
 +        io.nekohasekai.sfa.utils.CommandClient.ConnectionType.Log,
 +        object : io.nekohasekai.sfa.utils.CommandClient.Handler {
 +            override fun appendLogs(message: List<io.nekohasekai.libbox.LogEntry>) {
++                if (status.value != Status.Started ||
++                    !service.getSharedPreferences("hydra", 0).getBoolean("recover", true)) return
 +                val now = android.os.SystemClock.elapsedRealtime()
-+                synchronized(timeoutHistory) {
-+                    if (status.value != Status.Started ||
-+                        !service.getSharedPreferences("hydra", 0).getBoolean("recover", true)) return
-+                    for (entry in message) {
-+                        val line = entry.message
-+                        if (!line.contains("i/o timeout") && !line.contains("timed out") &&
-+                            !line.contains("context deadline exceeded") && !line.contains("timeout: no recent network activity")) continue
-+                        val owners = relayOwners
-+                        val group = owners.entries.firstOrNull { line.contains("[${it.key}]") }?.value
-+                        val tag = group ?: tunnelTags.firstOrNull { line.contains("[$it]") } ?: continue
-+                        if (group == null && now < nextRecovery || group != null && now < (lastRelayCheck[group] ?: 0L)) continue
-+                        val times = timeoutHistory.getOrPut(tag) { java.util.ArrayDeque<Long>() }
-+                        while (!times.isEmpty() && now - times.first > 60_000) times.removeFirst()
-+                        times.addLast(now)
-+                        if (times.size >= 5) {
-+                            times.clear()
-+                            if (group != null) {
-+                                lastRelayCheck[group] = now + 30_000
-+                                idleModeScope.launch {
-+                                    if (relayOwners !== owners || status.value != Status.Started) return@launch
-+                                    val client = Libbox.newStandaloneCommandClient()
-+                                    try { client.urlTest(group) } catch (e: Exception) { Log.w(TAG, "Path check failed", e) }
-+                                    finally { runCatching { client.disconnect() } }
-+                                }
-+                                continue
-+                            }
-+                            nextRecovery = now + 180_000
-+                            idleModeScope.launch {
-+                                if (relayOwners === owners && status.value == Status.Started) serviceReload0()
-+                            }
-+                            break
++                for (entry in message) {
++                    val action = timeoutRecovery.record(entry.message, now) ?: continue
++                    idleModeScope.launch {
++                        if (status.value != Status.Started || !timeoutRecovery.isCurrent(action)) return@launch
++                        val group = action.group
++                        if (group == null) {
++                            // Recover stalled transports in the running engine, preserving the Android TUN.
++                            runCatching { commandServer.resetNetwork() }.onFailure { Log.w(TAG, "Network recovery failed", it) }
++                        } else {
++                            val client = Libbox.newStandaloneCommandClient()
++                            try { client.urlTest(group) } catch (e: Exception) { Log.w(TAG, "Path check failed", e) }
++                            finally { runCatching { client.disconnect() } }
 +                        }
 +                    }
 +                }
@@ -91,19 +78,20 @@ index 11174c0..b46152d 100644
 +                item.optString("tag").takeIf { it.isNotBlank() }?.let { tags.add(it) }
 +            }
 +        }
-+        synchronized(timeoutHistory) {
-+            relayOwners = runtime.owners
-+            tunnelTags = tags
-+            timeoutHistory.clear()
-+            lastRelayCheck.clear()
-+        }
++        timeoutRecovery.profileChanged(runtime.owners, tags)
 +    }
      private val idleModeUpdates = Channel<Boolean>(Channel.UNLIMITED)
  
      init {
-@@ -148,9 +212,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -146,11 +184,15 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+                 notification.show(lastProfileName, R.string.status_starting)
+             }
  
-             DefaultNetworkMonitor.start()
+-            DefaultNetworkMonitor.start()
++            DefaultNetworkMonitor.start { network ->
++                timeoutRecovery.underlayChanged(network != null, android.os.SystemClock.elapsedRealtime())
++                if (service is VPNService) service.updateUnderlyingNetwork(network)
++            }
  
 +            val runtime = HydraRelays.prepare(service, profile.id, content)
              try {
@@ -113,7 +101,7 @@ index 11174c0..b46152d 100644
                      OverrideOptions().apply {
                          autoRedirect = Settings.autoRedirect
                          if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
-@@ -188,6 +253,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -188,6 +230,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_started)
              }
              notification.start()
@@ -122,7 +110,7 @@ index 11174c0..b46152d 100644
          } catch (e: Exception) {
              stopAndAlert(Alert.StartService, e.message)
              return
-@@ -231,8 +298,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -231,8 +275,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
          lastProfileName = profile.name
          try {
@@ -133,7 +121,7 @@ index 11174c0..b46152d 100644
                  OverrideOptions().apply {
                      autoRedirect = Settings.autoRedirect
                      if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
-@@ -245,6 +313,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -245,6 +290,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                      }
                  },
              )
@@ -141,7 +129,7 @@ index 11174c0..b46152d 100644
          } catch (e: Exception) {
              stopAndAlert(Alert.CreateService, e.message)
              return
-@@ -288,6 +357,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -288,6 +334,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      private fun stopService() {
          if (status.value != Status.Started) return
          status.value = Status.Stopping
@@ -149,7 +137,7 @@ index 11174c0..b46152d 100644
          if (receiverRegistered) {
              service.unregisterReceiver(receiver)
              receiverRegistered = false
-@@ -390,6 +460,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -390,6 +437,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      internal fun onBind(): IBinder = binder
  
      internal fun onDestroy() {
@@ -157,7 +145,7 @@ index 11174c0..b46152d 100644
          idleModeUpdates.cancel()
          idleModeScope.cancel()
          binder.close()
-@@ -404,7 +475,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -404,7 +452,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          val builder =
              NotificationCompat.Builder(service, channel).setShowWhen(false)
                  .setContentTitle(notification.title).setContentText(notification.body)
@@ -166,6 +154,92 @@ index 11174c0..b46152d 100644
                  .setCategory(NotificationCompat.CATEGORY_EVENT)
                  .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true)
          if (!notification.subtitle.isNullOrBlank()) {
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkListener.kt b/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkListener.kt
+index c85be68..6d0cd70 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkListener.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkListener.kt
+@@ -168,6 +168,7 @@ object DefaultNetworkListener {
+     private var fallback = false
+     private val request =
+         NetworkRequest.Builder().apply {
++            addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+             addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+             addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+             if (Build.VERSION.SDK_INT == 23) { // workarounds for OEM bugs
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkMonitor.kt b/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkMonitor.kt
+index 7c23a03..8144572 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkMonitor.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkMonitor.kt
+@@ -1,6 +1,7 @@
+ package io.nekohasekai.sfa.bg
+ 
+ import android.net.Network
++import android.net.NetworkCapabilities
+ import android.os.Build
+ import io.nekohasekai.libbox.InterfaceUpdateListener
+ import io.nekohasekai.sfa.Application
+@@ -8,23 +9,35 @@ import java.net.NetworkInterface
+ 
+ object DefaultNetworkMonitor {
+ 
++    @Volatile
+     var defaultNetwork: Network? = null
+-    private var listener: InterfaceUpdateListener? = null
++        private set
++    @Volatile private var listener: InterfaceUpdateListener? = null
+ 
+-    suspend fun start() {
+-        DefaultNetworkListener.start(this) {
+-            defaultNetwork = it
+-            checkDefaultInterfaceUpdate(it)
+-        }
++    suspend fun start(onUnderlayChanged: (Network?) -> Unit) {
++        // Seed before registering. A newer callback must win, including when it reports a loss.
+         defaultNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-            Application.connectivity.activeNetwork
+-        } else {
+-            DefaultNetworkListener.get()
++            val connectivity = Application.connectivity
++            connectivity.activeNetwork?.takeIf {
++                connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
++            }
++        } else null
++        onUnderlayChanged(defaultNetwork)
++        DefaultNetworkListener.start(this) { network ->
++            // Link and capability updates for the same network still belong to libbox, but
++            // must not continually extend the recovery grace period or announce a new underlay.
++            if (defaultNetwork != network) {
++                defaultNetwork = network
++                onUnderlayChanged(network)
++            }
++            checkDefaultInterfaceUpdate(network)
+         }
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) DefaultNetworkListener.get()
+     }
+ 
+     suspend fun stop() {
+         DefaultNetworkListener.stop(this)
++        defaultNetwork = null
+     }
+ 
+     suspend fun require(): Network {
+@@ -56,10 +69,14 @@ object DefaultNetworkMonitor {
+                     Thread.sleep(100)
+                     continue
+                 }
+-                listener.updateDefaultInterface(linkProperties.interfaceName, interfaceIndex, false, false)
++                if (defaultNetwork == newNetwork && this.listener === listener) {
++                    val caps = Application.connectivity.getNetworkCapabilities(newNetwork)
++                    val metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
++                    listener.updateDefaultInterface(linkProperties.interfaceName, interfaceIndex, metered, false)
++                }
+                 return
+             }
+-        } else {
++        } else if (defaultNetwork == null && this.listener === listener) {
+             listener.updateDefaultInterface("", -1, false, false)
+         }
+     }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/ServiceNotification.kt b/app/src/main/java/io/nekohasekai/sfa/bg/ServiceNotification.kt
 index c111d63..e18ed58 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/ServiceNotification.kt
@@ -190,6 +264,75 @@ index c111d63..e18ed58 100644
                  .setContentText(service.getString(contentTextId)).build(),
          )
      }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
+index fad2b8f..e06694b 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
+@@ -2,6 +2,7 @@ package io.nekohasekai.sfa.bg
+ 
+ import android.content.Intent
+ import android.content.pm.PackageManager.NameNotFoundException
++import android.net.Network
+ import android.net.ProxyInfo
+ import android.net.VpnService
+ import android.os.Build
+@@ -10,6 +11,7 @@ import android.util.Log
+ import io.nekohasekai.libbox.Libbox
+ import io.nekohasekai.libbox.Notification
+ import io.nekohasekai.libbox.TunOptions
++import io.nekohasekai.sfa.R
+ import io.nekohasekai.sfa.database.Settings
+ import io.nekohasekai.sfa.ktx.toIpPrefix
+ import io.nekohasekai.sfa.ktx.toList
+@@ -55,12 +57,28 @@ class VPNService :
+     var systemProxyAvailable = false
+     var systemProxyEnabled = false
+ 
++    private var underlyingNetwork: Network? = null
++
++    @Synchronized
++    internal fun updateUnderlyingNetwork(network: Network?) {
++        underlyingNetwork = network
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 && service.fileDescriptor != null) {
++            try {
++                if (!setUnderlyingNetworks(listOfNotNull(network).toTypedArray())) {
++                    Log.d(TAG, "VPN is no longer established while updating its underlay")
++                }
++            } catch (e: RuntimeException) {
++                Log.w(TAG, "Unable to announce VPN underlay", e)
++            }
++        }
++    }
++
+     override fun openTun(options: TunOptions): Int {
+         if (prepare(this) != null) error("android: missing vpn permission")
+ 
+         val builder =
+             Builder()
+-                .setSession("sing-box")
++                .setSession(getString(R.string.app_name))
+                 .setMtu(options.mtu)
+ 
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+@@ -181,10 +199,14 @@ class VPNService :
+             systemProxyEnabled = false
+         }
+ 
+-        val pfd =
+-            builder.establish() ?: error("android: the application is not prepared or is revoked")
+-        service.fileDescriptor = pfd
+-        return pfd.fd
++        return synchronized(this) {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
++                builder.setUnderlyingNetworks(listOfNotNull(underlyingNetwork).toTypedArray())
++            }
++            val pfd = builder.establish() ?: error("android: the application is not prepared or is revoked")
++            service.fileDescriptor = pfd
++            pfd.fd
++        }
+     }
+ 
+     override fun sendNotification(notification: Notification) = service.sendNotification(notification)
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt b/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
 index 3999e3f..b18555c 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt

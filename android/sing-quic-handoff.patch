@@ -1,0 +1,525 @@
+diff --git a/hysteria2/client.go b/hysteria2/client.go
+index deac835..0149740 100644
+--- a/hysteria2/client.go
++++ b/hysteria2/client.go
+@@ -32,6 +32,7 @@ import (
+ const defaultHandshakeTimeout = 15 * time.Second
+ 
+ type ClientOptions struct {
++	NetworkHandoff     bool
+ 	Context            context.Context
+ 	Dialer             N.Dialer
+ 	Logger             logger.Logger
+@@ -56,6 +57,7 @@ type ClientOptions struct {
+ }
+ 
+ type Client struct {
++	networkHandoff     bool
+ 	ctx                context.Context
+ 	dialer             N.Dialer
+ 	logger             logger.Logger
+@@ -147,6 +149,7 @@ func NewClient(options ClientOptions) (*Client, error) {
+ 		}
+ 	}
+ 	return &Client{
++		networkHandoff:     options.NetworkHandoff,
+ 		ctx:                options.Context,
+ 		dialer:             options.Dialer,
+ 		logger:             options.Logger,
+@@ -306,6 +309,12 @@ func (c *Client) offerNew(ctx context.Context) (*clientQUICConnection, error) {
+ 			return nil, err
+ 		}
+ 	}
++	_, customQUIC := c.tlsConfig.(qtls.Config)
++	if c.networkHandoff && !customQUIC && len(c.serverPorts) == 0 && c.geckoPassword == "" && c.salamanderPassword == "" {
++		if peer := M.SocksaddrFromNet(rawConn.RemoteAddr()).Unwrap(); peer.Addr.IsValid() {
++			return c.authenticateHandoff(ctx, rawConn, peer)
++		}
++	}
+ 	return c.authenticateAndWrap(ctx, rawConn, func(quicConnPtr **quic.Conn) (http.RoundTripper, error) {
+ 		return qtls.CreateTransport(rawConn, quicConnPtr, c.tlsConfig, c.quicConfig)
+ 	})
+diff --git a/hysteria2/handoff.go b/hysteria2/handoff.go
+new file mode 100644
+index 0000000..5bf95c8
+--- /dev/null
++++ b/hysteria2/handoff.go
+@@ -0,0 +1,277 @@
++package hysteria2
++
++import (
++	"context"
++	"crypto/tls"
++	"errors"
++	"net"
++	"net/http"
++	"net/url"
++	"runtime"
++	"sync"
++	"syscall"
++	"time"
++
++	"github.com/sagernet/quic-go"
++	"github.com/sagernet/quic-go/http3"
++	qtls "github.com/sagernet/sing-quic"
++	"github.com/sagernet/sing-quic/hysteria2/internal/protocol"
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++// A single QUIC transport owns the session throughout, including after a handoff.
++// Closing a second Transport would also destroy any session registered on it.
++type handoffTransport struct {
++	quic   *quic.Transport
++	http   *http3.Transport
++	socket *handoffSocket
++	peer   M.Socksaddr
++	probe  sync.Mutex
++	path   *quic.Path
++}
++
++func (c *Client) authenticateHandoff(ctx context.Context, raw net.Conn, peer M.Socksaddr) (*clientQUICConnection, error) {
++	qtls.SetDesiredBufferSizes(raw)
++	socket := &handoffSocket{current: &udpLeg{raw, make(chan struct{})}, peer: peer.UDPAddr()}
++	tr := &quic.Transport{Conn: socket}
++	tr.SetSingleUse(true)
++	tr.SetCreatedConn(true)
++	if c.quicConfig.ChromeParrot {
++		tr.ConnectionIDGenerator = quic.ZeroLengthConnectionIDGenerator{}
++	}
++	h := &handoffTransport{quic: tr, socket: socket, peer: peer}
++	return c.authenticateAndWrap(ctx, h, func(result **quic.Conn) (http.RoundTripper, error) {
++		cfg, err := c.tlsConfig.STDConfig()
++		if err != nil {
++			return nil, err
++		}
++		qc := c.quicConfig.Clone()
++		if qc.HandshakeIdleTimeout == 0 {
++			qc.HandshakeIdleTimeout = c.tlsConfig.HandshakeTimeout()
++		}
++		h.http = &http3.Transport{
++			TLSClientConfig: cfg,
++			QUICConfig:      qc,
++			Dial: func(ctx context.Context, _ string, tlsConfig *tls.Config, config *quic.Config) (*quic.Conn, error) {
++				conn, err := tr.DialEarly(ctx, socket.peer, tlsConfig, config)
++				if err == nil {
++					*result = conn
++				}
++				return conn, err
++			},
++		}
++		return h.http, nil
++	})
++}
++
++func (h *handoffTransport) Close() error {
++	// Close the socket even if TLS setup failed before the transport initialized.
++	defer h.socket.Close()
++	return h.quic.Close()
++}
++
++// TryNetworkHandoff validates the newly selected route to the original IP and port.
++// False asks the caller to reset this outbound. A pending initial dial must also be reset.
++func (c *Client) TryNetworkHandoff(ctx context.Context) bool {
++	c.connAccess.Lock()
++	conn, pending := c.conn, c.pending
++	c.connAccess.Unlock()
++	if pending != nil {
++		return false
++	}
++	if conn == nil || !conn.active() {
++		return true
++	}
++	h, ok := conn.rawConn.(*handoffTransport)
++	if !ok || !h.probe.TryLock() {
++		return false
++	}
++	defer h.probe.Unlock()
++	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
++	defer cancel()
++	stopCancel := context.AfterFunc(conn.quicConn.Context(), cancel)
++	defer stopCancel()
++	candidate, err := c.dialer.DialContext(ctx, "udp", h.peer)
++	if err != nil {
++		return false
++	}
++	if M.SocksaddrFromNet(candidate.RemoteAddr()).Unwrap() != h.peer || ctx.Err() != nil {
++		candidate.Close()
++		return false
++	}
++	qtls.SetDesiredBufferSizes(candidate)
++	// Check negotiated migration permission before sending anything on the new network.
++	path, err := conn.quicConn.AddPath(h.quic)
++	if err != nil {
++		candidate.Close()
++		return false
++	}
++	if !h.socket.replace(candidate) {
++		candidate.Close()
++		return false
++	}
++	probeCtx, endProbe := context.WithTimeout(ctx, 450*time.Millisecond)
++	err = path.Probe(probeCtx)
++	endProbe()
++	if err == nil {
++		err = path.Switch()
++	}
++	if err != nil {
++		_ = path.Close()
++		// Hysteria's port-hopping server disables the QUIC path manager and does
++		// not return PATH_RESPONSE. Verify a fresh HTTP/3 request on the original
++		// authenticated session instead. OnlyCachedConn prohibits a fresh handshake.
++		req := &http.Request{
++			Method: http.MethodPost,
++			URL:    &url.URL{Scheme: "https", Host: protocol.URLHost, Path: protocol.URLPath},
++			Header: make(http.Header),
++		}
++		protocol.AuthRequestToHeader(req.Header, protocol.AuthRequest{Auth: c.password, Rx: c.receiveBPS})
++		response, authErr := h.http.RoundTripOpt(req.WithContext(ctx), http3.RoundTripOpt{OnlyCachedConn: true})
++		if authErr == nil {
++			_ = response.Body.Close()
++			if response.StatusCode == protocol.StatusAuthOK {
++				return conn.active()
++			}
++		}
++		// Wake outstanding reads and writes before waiting for QUIC to close.
++		_ = h.socket.Close()
++		conn.closeWithError(err)
++		return false
++	}
++	if h.path != nil {
++		_ = h.path.Close()
++	}
++	h.path = path
++	return conn.active()
++}
++
++type udpLeg struct {
++	net.Conn
++	retired chan struct{}
++}
++
++type handoffSocket struct {
++	mu                          sync.RWMutex
++	current                     *udpLeg
++	peer                        net.Addr
++	closed                      bool
++	readDeadline, writeDeadline time.Time
++}
++
++func (s *handoffSocket) leg() *udpLeg {
++	s.mu.RLock()
++	defer s.mu.RUnlock()
++	return s.current
++}
++
++func (s *handoffSocket) replace(conn net.Conn) bool {
++	s.mu.Lock()
++	if s.closed {
++		s.mu.Unlock()
++		return false
++	}
++	if err := conn.SetReadDeadline(s.readDeadline); err != nil {
++		s.mu.Unlock()
++		return false
++	}
++	if err := conn.SetWriteDeadline(s.writeDeadline); err != nil {
++		s.mu.Unlock()
++		return false
++	}
++	old := s.current
++	s.current = &udpLeg{conn, make(chan struct{})}
++	close(old.retired)
++	s.mu.Unlock()
++	// Release any ReadFrom blocked on the retired socket; it retries on the new leg.
++	_ = old.Close()
++	return true
++}
++
++// The OS can invalidate the physical interface just before delivering its network-change
++// callback. Let the callback wake the QUIC reader/writer, bounded even if it never runs.
++func (s *handoffSocket) retry(leg *udpLeg, err error) bool {
++	s.mu.RLock()
++	closed, replaced := s.closed, s.current != leg
++	s.mu.RUnlock()
++	if closed || replaced {
++		return !closed && replaced
++	}
++	if err == nil {
++		return false
++	}
++	var errno syscall.Errno
++	switch {
++	case errors.Is(err, net.ErrClosed):
++	case errors.As(err, &errno):
++		switch errno {
++		case syscall.ENETUNREACH, syscall.ENETDOWN, syscall.ENODEV, syscall.EHOSTUNREACH,
++			syscall.ECONNABORTED, syscall.ECONNREFUSED, syscall.EBADF, syscall.EADDRNOTAVAIL:
++		default:
++			// Linux ENONET is absent from other platforms' syscall packages.
++			if runtime.GOOS != "android" || errno != 64 {
++				return false
++			}
++		}
++	default:
++		return false
++	}
++	timer := time.NewTimer(3 * time.Second)
++	defer timer.Stop()
++	select {
++	case <-leg.retired:
++		return s.leg() != leg
++	case <-timer.C:
++		return false
++	}
++}
++
++func (s *handoffSocket) ReadFrom(p []byte) (int, net.Addr, error) {
++	for {
++		leg := s.leg()
++		n, err := leg.Read(p)
++		if !s.retry(leg, err) {
++			return n, s.peer, err
++		}
++	}
++}
++
++func (s *handoffSocket) WriteTo(p []byte, _ net.Addr) (int, error) {
++	for {
++		leg := s.leg()
++		n, err := leg.Write(p)
++		if err == nil || !s.retry(leg, err) {
++			return n, err
++		}
++	}
++}
++
++func (s *handoffSocket) LocalAddr() net.Addr { return s.leg().LocalAddr() }
++func (s *handoffSocket) Close() error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.closed {
++		return nil
++	}
++	s.closed = true
++	close(s.current.retired)
++	return s.current.Close()
++}
++func (s *handoffSocket) SetDeadline(t time.Time) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.readDeadline, s.writeDeadline = t, t
++	return s.current.SetDeadline(t)
++}
++func (s *handoffSocket) SetReadDeadline(t time.Time) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.readDeadline = t
++	return s.current.SetReadDeadline(t)
++}
++func (s *handoffSocket) SetWriteDeadline(t time.Time) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.writeDeadline = t
++	return s.current.SetWriteDeadline(t)
++}
+diff --git a/hysteria2/handoff_test.go b/hysteria2/handoff_test.go
+new file mode 100644
+index 0000000..f49be6e
+--- /dev/null
++++ b/hysteria2/handoff_test.go
+@@ -0,0 +1,195 @@
++package hysteria2
++
++import (
++	"context"
++	"crypto/tls"
++	"crypto/x509"
++	"fmt"
++	"io"
++	"net"
++	"net/http/httptest"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing/common/logger"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++	aTLS "github.com/sagernet/sing/common/tls"
++)
++
++type handoffTestTLS struct {
++	aTLS.ServerConfig
++	config *tls.Config
++}
++
++func (t *handoffTestTLS) STDConfig() (*tls.Config, error) { return t.config, nil }
++func (t *handoffTestTLS) NextProtos() []string            { return t.config.NextProtos }
++func (t *handoffTestTLS) SetNextProtos(p []string)        { t.config.NextProtos = p }
++func (*handoffTestTLS) HandshakeTimeout() time.Duration   { return 5 * time.Second }
++
++type echoHandoff struct {
++	N.UDPConnectionHandlerEx
++	streams atomic.Int32
++}
++
++func (h *echoHandoff) NewConnectionEx(_ context.Context, conn net.Conn, _, _ M.Socksaddr, _ N.CloseHandlerFunc) {
++	h.streams.Add(1)
++	defer conn.Close()
++	buf := make([]byte, 4096)
++	for {
++		n, err := conn.Read(buf)
++		if err != nil {
++			return
++		}
++		if _, err = conn.Write(buf[:n]); err != nil {
++			return
++		}
++	}
++}
++
++type handoffTestLeg struct {
++	net.Conn
++	discard bool
++	closed  atomic.Bool
++}
++
++func (l *handoffTestLeg) Write(p []byte) (int, error) {
++	if l.discard {
++		return len(p), nil
++	}
++	return l.Conn.Write(p)
++}
++func (l *handoffTestLeg) Close() error {
++	l.closed.Store(true)
++	return l.Conn.Close()
++}
++
++type handoffTestDialer struct {
++	N.Dialer
++	mu   sync.Mutex
++	legs []*handoffTestLeg
++	drop bool
++}
++
++func (d *handoffTestDialer) DialContext(ctx context.Context, network string, addr M.Socksaddr) (net.Conn, error) {
++	var dial net.Dialer
++	raw, err := dial.DialContext(ctx, network, addr.String())
++	if err != nil {
++		return nil, err
++	}
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	leg := &handoffTestLeg{Conn: raw, discard: d.drop}
++	d.legs = append(d.legs, leg)
++	return leg, nil
++}
++
++func TestNetworkHandoff(t *testing.T) {
++	for _, chrome := range []bool{false, true} {
++		t.Run(fmt.Sprintf("ChromeParrot=%t", chrome), func(t *testing.T) { checkNetworkHandoff(t, chrome, true) })
++	}
++	t.Run("RFC9000PathResponder", func(t *testing.T) { checkNetworkHandoff(t, false, false) })
++}
++
++func checkNetworkHandoff(t *testing.T, chrome, portHoppingServer bool) {
++	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
++	defer cancel()
++	certServer := httptest.NewTLSServer(nil)
++	defer certServer.Close()
++	roots := x509.NewCertPool()
++	roots.AddCert(certServer.Certificate())
++	handler := new(echoHandoff)
++	server, err := NewService[int](ServiceOptions{
++		Context: ctx, Logger: logger.NOP(), Handler: handler, UDPDisabled: true,
++		TLSConfig: &handoffTestTLS{config: certServer.TLS.Clone()},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	server.quicConfig.DisablePathManager = portHoppingServer
++	server.tlsConfig.SetNextProtos([]string{"h3"})
++	server.UpdateUsers([]int{1}, []string{"test"})
++	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer socket.Close()
++	if err = server.Start(socket); err != nil {
++		t.Fatal(err)
++	}
++	defer server.Close()
++	d := new(handoffTestDialer)
++	client, err := NewClient(ClientOptions{
++		ChromeParrot: chrome, NetworkHandoff: true, Context: ctx, Dialer: d, Logger: logger.NOP(),
++		ServerAddress: M.SocksaddrFromNet(socket.LocalAddr()), Password: "test", UDPDisabled: true,
++		TLSConfig: &handoffTestTLS{config: &tls.Config{RootCAs: roots, ServerName: "example.com", NextProtos: []string{"h3"}}},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer client.CloseWithError(context.Canceled)
++	stream, err := client.DialConn(ctx, M.ParseSocksaddr("echo.test:443"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer stream.Close()
++	if err = stream.SetDeadline(time.Now().Add(12 * time.Second)); err != nil {
++		t.Fatal(err)
++	}
++	exchange := func(i int) {
++		t.Helper()
++		msg := fmt.Sprintf("check %d", i)
++		if _, err := io.WriteString(stream, msg); err != nil {
++			t.Fatal(err)
++		}
++		b := make([]byte, len(msg))
++		if _, err := io.ReadFull(stream, b); err != nil {
++			t.Fatal(err)
++		}
++		if string(b) != msg {
++			t.Fatalf("unexpected echo %q", b)
++		}
++	}
++	exchange(0)
++	for i := 1; i <= 2; i++ {
++		if i == 2 {
++			// Android can revoke the socket before notifying the VPN about its replacement.
++			if err := d.legs[i-1].Conn.Close(); err != nil {
++				t.Fatal(err)
++			}
++			time.Sleep(100 * time.Millisecond)
++		}
++		if !client.TryNetworkHandoff(ctx) {
++			t.Fatalf("handoff %d failed", i)
++		}
++		exchange(i)
++		if !portHoppingServer && client.conn.rawConn.(*handoffTransport).path == nil {
++			t.Fatalf("handoff %d did not validate the native QUIC path", i)
++		}
++		if !d.legs[i-1].closed.Load() || d.legs[i-1].LocalAddr().String() == d.legs[i].LocalAddr().String() {
++			t.Fatal("old socket still active or local address reused")
++		}
++	}
++	if handler.streams.Load() != 1 {
++		t.Fatalf("server accepted %d streams", handler.streams.Load())
++	}
++	d.drop = true
++	short, cancelProbe := context.WithTimeout(ctx, 250*time.Millisecond)
++	defer cancelProbe()
++	if client.TryNetworkHandoff(short) {
++		t.Fatal("black-holed path validated")
++	}
++	if !d.legs[3].closed.Load() {
++		t.Fatal("failed path leaked a socket")
++	}
++	d.drop = false
++	retry, err := client.DialConn(ctx, M.ParseSocksaddr("echo.test:443"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer retry.Close()
++	stream = retry
++	exchange(3)
++}

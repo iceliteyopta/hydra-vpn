@@ -2,9 +2,14 @@
 """Exercise the signed universal APK through its Android UI and VPN service."""
 import json
 import re
+import select
+import socket
+import socketserver
 import subprocess
+import threading
 import time
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
 
 PACKAGE = "io.github.iceliteyopta.hydra.vpn"
@@ -70,6 +75,167 @@ def import_link(uri):
     tap(label("Save profile"))
 
 
+def expect_path(tag, timeout=115):
+    log = Path("test-server.log")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        position = log.stat().st_size
+        reply = adb("shell", "(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 1) | toybox timeout 7 toybox nc -w 4 192.0.2.55 8000 || true")
+        with log.open("rb") as stream:
+            stream.seek(position)
+            delivered = any(("[" + tag + "]" in line and "connection to 192.0.2.55:8000" in line)
+                            for line in stream.read().decode(errors="replace").splitlines())
+        if delivered and "hydra-vpn-test-ok" in reply:
+            print("Private HTTP response through " + tag, flush=True)
+            return
+        time.sleep(2)
+    raise RuntimeError("No data delivery through " + tag)
+
+
+@contextmanager
+def numbered_stream(port, recording):
+    stop = threading.Event()
+
+    class Ticks(socketserver.StreamRequestHandler):
+        def handle(self):
+            seq = 0
+            while not stop.is_set():
+                try:
+                    self.wfile.write(f"{seq} {time.monotonic_ns()}\n".encode())
+                except OSError:
+                    break
+                seq += 1
+                stop.wait(0.5)
+
+    samples = Path(recording)
+    with socketserver.ThreadingTCPServer(("192.0.2.55", port), Ticks) as server, samples.open("wb") as output:
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # A single nc process keeps the same TCP connection across both switches.
+        with subprocess.Popen(["adb", "shell", "-T", "toybox", "nc", "192.0.2.55", str(port)],
+                              stdin=subprocess.PIPE, stdout=output) as stream:
+            def check(timeout=25):
+                since = time.monotonic_ns()
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if stream.poll() is not None:
+                        raise RuntimeError(f"TCP stream on {port} closed during handover")
+                    complete, _, _ = samples.read_bytes().rpartition(b"\n")
+                    rows = [tuple(map(int, row.split())) for row in complete.splitlines()]
+                    if len(rows) >= 2 and rows[-2][1] > since:
+                        assert [i for i, _ in rows] == list(range(len(rows))), "gap in numbered stream"
+                        print(f"Same TCP stream on {port}: {len(rows)} consecutive samples", flush=True)
+                        return
+                    time.sleep(0.25)
+                raise RuntimeError(f"No fresh data on the existing TCP stream on {port}")
+
+            try:
+                check()
+                yield check
+            finally:
+                stop.set()
+                stream.terminate()
+                server.shutdown()
+
+
+def current_networks():
+    dump = adb("shell", "dumpsys", "connectivity")
+    current = dump.partition("Current Networks:")[2].partition("Status for known UIDs:")[0]
+    agents = {}
+    for line in current.splitlines():
+        net = re.match(r"\s*NetworkAgentInfo\{network\{(\d+)\}", line)
+        if net:
+            agents[net[1]] = line.strip()
+    default = re.search(r"^Active default network:\s*(\d+)", dump, flags=re.MULTILINE)
+    return (default[1] if default else None), agents
+
+
+def check_cellular_fixture():
+    class Echo(socketserver.DatagramRequestHandler):
+        def handle(self):
+            self.wfile.write(self.packet)
+
+    # Verify the AVD's mobile UDP path to the host without an active VPN.
+    # This separates a missing cellular fixture from an app handover failure.
+    with socketserver.UDPServer(("127.0.0.1", 0), Echo) as echo:
+        threading.Thread(target=echo.serve_forever, daemon=True).start()
+        try:
+            adb("shell", "svc", "wifi", "disable")
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                default, agents = current_networks()
+                if "Transports: CELLULAR" in agents.get(default, ""):
+                    port = echo.server_address[1]
+                    reply = adb("shell", f"(printf hydra-udp; sleep 1) | toybox timeout 3 toybox nc -u 10.0.2.2 {port} || true")
+                    if reply.strip() == "hydra-udp":
+                        print(f"AVD mobile UDP reaches 10.0.2.2 over network {default}", flush=True)
+                        return
+                time.sleep(0.5)
+            raise RuntimeError(f"No mobile UDP path from the AVD to the runner before starting Hydra: {agents}")
+        finally:
+            adb("shell", "svc", "wifi", "enable")
+            echo.shutdown()
+
+
+def wait_underlay(transport, removed=None):
+    deadline = time.monotonic() + 65
+    while time.monotonic() < deadline:
+        _, agents = current_networks()
+        for vpn, line in agents.items():
+            if not re.search(r"\bni\{VPN\b", line):
+                continue
+            underlying = re.search(r"\bunderlying\{\[(\d+)\]\}", line)
+            physical = agents.get(underlying[1], "") if underlying else ""
+            if not re.search(rf"\bTransports:\s*{transport}\b", physical) or removed in agents:
+                continue
+            tun_name = re.search(r"\bInterfaceName:\s*(\S+)", line)
+            if_name = re.search(r"\bInterfaceName:\s*(\S+)", physical)
+            if tun_name and if_name:
+                print(f"VPN {vpn} on {tun_name[1]} uses {transport} {underlying[1]} on {if_name[1]}", flush=True)
+                return vpn, tun_name[1], underlying[1], if_name[1]
+        time.sleep(0.5)
+    raise RuntimeError(f"Hydra VPN did not select {transport}, retired={removed}. Current networks: {agents}")
+
+
+def vpn_identity(snapshot):
+    net_id, tun_name, _, _ = snapshot
+    interfaces = adb("shell", "ip", "-o", "link", "show", "dev", tun_name)
+    ifindex = re.match(r"\s*(\d+):", interfaces)
+    services = adb("shell", "dumpsys", "activity", "services", PACKAGE)
+    service = re.search(r"\*\s+ServiceRecord\{(\w+)\s+u\d+\s+\S*\.bg\.VPNService\b", services)
+    if not ifindex or not service:
+        raise RuntimeError(f"Missing active TUN or Hydra VPNService: {interfaces}\n{services}")
+    return net_id, ifindex[1], service[1]
+
+
+def check_network_handover():
+    wifi = wait_underlay("WIFI")
+    session = vpn_identity(wifi)
+    expect_path("primary-fixture", timeout=30)
+    with numbered_stream(8002, "handoff-stream.txt") as fresh_samples:
+        assert any("[primary-fixture]" in line and "connection to 192.0.2.55:8002" in line
+                   for line in Path("test-server.log").read_text().splitlines()), "TCP stream bypassed Hysteria2"
+        try:
+            adb("shell", "svc", "wifi", "disable")
+            cell = wait_underlay("CELLULAR", removed=wifi[2])
+            assert cell[3] != wifi[3] and vpn_identity(cell) == session, "VPN or TUN restarted on Wi-Fi loss"
+            fresh_samples()
+            expect_path("primary-fixture", timeout=30)
+
+            adb("shell", "svc", "wifi", "enable")
+            wait_underlay("WIFI")
+            # Retire the old cellular path before checking the same stream again.
+            adb("shell", "svc", "data", "disable")
+            wifi_again = wait_underlay("WIFI", removed=cell[2])
+            assert wifi_again[3] != cell[3] and vpn_identity(wifi_again) == session, "VPN or TUN restarted on Wi-Fi return"
+            fresh_samples()
+            expect_path("primary-fixture", timeout=30)
+            print(f"Wi-Fi → cellular → Wi-Fi preserved VPN netId, TUN ifindex and service {session}", flush=True)
+        finally:
+            adb("shell", "svc", "wifi", "enable")
+            adb("shell", "svc", "data", "enable")
+
+
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
 label("Hydra")
 import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
@@ -85,6 +251,8 @@ def installed_code():
 
 
 before = installed_code()
+assert before == 2502, f"Unexpected installed upgrade source versionCode={before}"
+check_cellular_fixture()
 adb("install", "-r", "-g", str(apk))
 assert before < installed_code() == int(version["VERSION_CODE"]), "APK did not upgrade the installed version"
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
@@ -94,11 +262,7 @@ tap(wait_for(lambda n: n.get("resource-id") == "android:id/button1"))
 label("Connected")
 with open("hydra-android-connected.png", "wb") as output:
     subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=output, check=True)
-# The HTTP listener exists only on the runner's loopback alias, reachable through
-# the test Hysteria2 server. The emulator has no route to it over normal internet.
-reply = adb("shell", "(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 2) | toybox nc -w 10 192.0.2.55 8000")
-if "hydra-vpn-test-ok" not in reply:
-    raise RuntimeError("VPN did not return the HTTP fixture")
+check_network_handover()
 tap(label("Disconnect"))
 label("Disconnected")
 
@@ -107,6 +271,9 @@ import_link("HY2://hydratest@10.0.2.2:8443?insecure=1#HydraNew")
 label("HydraNew")
 
 tap(label("Settings"))
+label("Edit active profile")
+with open("hydra-android-settings.png", "wb") as output:
+    subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=output, check=True)
 tap(label("Edit active profile"))
 # On compact displays the log selector sits below the route and DNS choices.
 for _ in range(5):
@@ -123,8 +290,6 @@ for _ in range(5):
         break
     adb("shell", "input swipe 520 1300 520 820 400")
 label("debug")
-with open("hydra-android-settings.png", "wb") as output:
-    subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=output, check=True)
 
 # Verify that a mandatory tunnel can be assigned without opening the JSON editor.
 def scroll_to(text):
@@ -166,10 +331,6 @@ wait_for(lambda n: "example.org" in n.get("text", "") and "domain_suffix" in n.g
 adb("shell", "input keyevent KEYCODE_BACK")
 # Give the emulator a deterministic route to public GitHub through the runner.
 # Android still performs TLS verification against api.github.com.
-import select
-import socket
-import socketserver
-import threading
 
 class GithubConnect(socketserver.StreamRequestHandler):
     def handle(self):
@@ -248,21 +409,6 @@ def drop(port, enabled):
     subprocess.run(["sudo", "iptables", "-I" if enabled else "-D", "INPUT",
                     "-i", "lo", "-p", "udp", "--dport", str(port), "-j", "DROP"], check=True)
 
-def expect_path(tag):
-    log = Path("test-server.log")
-    position = log.stat().st_size
-    deadline = time.monotonic() + 115
-    while time.monotonic() < deadline:
-        reply = adb("shell", "(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 1) | toybox nc -w 4 192.0.2.55 8000 || true")
-        with log.open("rb") as stream:
-            stream.seek(position)
-            delivered = any(("[" + tag + "]" in line and "connection to 192.0.2.55:8000" in line)
-                            for line in stream.read().decode(errors="replace").splitlines())
-        if delivered and "hydra-vpn-test-ok" in reply:
-            print("Private HTTP response through " + tag, flush=True)
-            return
-        time.sleep(2)
-    raise RuntimeError("No data delivery through " + tag)
 
 drop(18444, True)
 tap(label("Connect"))
@@ -270,45 +416,21 @@ label("Connected")
 expect_path("primary-fixture")
 drop(18444, False)
 
-# One TCP stream stays on the second tunnel throughout both switches.
-class Ticks(socketserver.StreamRequestHandler):
-    def handle(self):
-        for i in range(360):
-            self.wfile.write(f"{i}\n".encode())
-            time.sleep(1)
-
-ticks = socketserver.ThreadingTCPServer(("192.0.2.55", 8001), Ticks)
-ticks.daemon_threads = True
-threading.Thread(target=ticks.serve_forever, daemon=True).start()
-stream_file = Path("side-stream.txt")
-with stream_file.open("wb") as output:
-    stream = subprocess.Popen(["adb", "shell", "sleep 360 | toybox nc 192.0.2.55 8001"], stdout=output)
+# One TCP stream stays on the second tunnel throughout both relay switches.
+with numbered_stream(8001, "side-stream.txt") as fresh_samples:
+    drop(8443, True)
     try:
-        for _ in range(20):
-            if stream_file.stat().st_size > 3: break
-            time.sleep(1)
-        assert stream_file.stat().st_size > 3, "side tunnel did not open"
-        drop(8443, True)
-        try:
-            expect_path("relay-fixture")
-        finally:
-            drop(8443, False)
-        drop(18444, True)
-        try:
-            expect_path("primary-fixture")
-        finally:
-            drop(18444, False)
-        size = stream_file.stat().st_size
-        time.sleep(3)
-        samples = list(map(int, stream_file.read_text().splitlines()))
-        assert stream_file.stat().st_size > size and samples == list(range(len(samples)))
-        assert any("[side-fixture]" in line and "connection to 192.0.2.55:8001" in line
-                   for line in Path("test-server.log").read_text().splitlines())
-        print("Uninterrupted second tunnel:", len(samples), "consecutive samples", flush=True)
+        expect_path("relay-fixture")
     finally:
-        stream.terminate()
-        stream.wait(timeout=8)
-        ticks.shutdown()
+        drop(8443, False)
+    drop(18444, True)
+    try:
+        expect_path("primary-fixture")
+    finally:
+        drop(18444, False)
+    fresh_samples()
+    assert any("[side-fixture]" in line and "connection to 192.0.2.55:8001" in line
+               for line in Path("test-server.log").read_text().splitlines())
 label("Connected")
 tap(label("Disconnect"))
 label("Disconnected")

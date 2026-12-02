@@ -18,7 +18,22 @@ cargo build --manifest-path rust/Cargo.toml --locked --release --target x86_64-l
 install -Dm755 rust/target/x86_64-linux-android/release/libhydra_routing.so mobile/app/src/main/jniLibs/x86_64/libhydra_import.so
 cargo build --manifest-path rust/Cargo.toml --locked --release --target aarch64-linux-android --lib
 install -Dm755 rust/target/aarch64-linux-android/release/libhydra_routing.so mobile/app/src/main/jniLibs/arm64-v8a/libhydra_import.so
-(cd engine && make lib_install && go run ./cmd/internal/build_libbox -target android -platform android/arm64,android/amd64)
+(
+    cd engine
+    git apply "$root/android/engine-handoff.patch"
+    # Work on the exact dependency verified against the engine's go.sum.
+    module=github.com/sagernet/sing-quic
+    source_dir=$(go mod download -json "$module" | python3 -c 'import json, sys; print(json.load(sys.stdin)["Dir"])')
+    patched_dir=$(mktemp -d "$RUNNER_TEMP/hydra-quic.XXXXXX")
+    cp -R "$source_dir/." "$patched_dir/"
+    chmod -R u+w "$patched_dir"
+    git -C "$patched_dir" apply "$root/android/sing-quic-handoff.patch"
+    go mod edit "-replace=$module=$patched_dir"
+    go test ./route ./protocol/hysteria2 -run '^TestMobileHandoff'
+    go test "$module/hysteria2" -run 'Handoff'
+    make lib_install
+    go run ./cmd/internal/build_libbox -target android -platform android/arm64,android/amd64
+)
 install -Dm644 engine/libbox.aar mobile/app/libs/libbox.aar
 source android/version.properties
 sed -i "s/^VERSION_CODE=.*/VERSION_CODE=$VERSION_CODE/; s/^VERSION_NAME=.*/VERSION_NAME=$VERSION_NAME/" mobile/version.properties

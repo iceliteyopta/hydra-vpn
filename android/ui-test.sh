@@ -16,11 +16,17 @@ sudo iptables -t nat -I OUTPUT -o lo -p udp --dport 8444 -j REDIRECT --to-ports 
 vpn_pid=$!
 trap 'kill "$vpn_pid" "$http_pid" 2>/dev/null || true' EXIT
 adb shell settings put secure show_first_crash_dialog 0
+adb shell settings put global mobile_data_always_on 1
+adb shell svc data enable
+adb shell svc wifi enable
+adb shell cmd wifi connect-network AndroidWifi open
 curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2502/Hydra-Mobile.apk -o previous.apk
 echo '8a510c30ec0632c4e788fb771bea807382b7b82bb58c78903639fc92a80bfaae  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then
+    adb shell dumpsys connectivity | grep -E '^ *NetworkAgentInfo\{|Active default network:' || true
+    adb shell cmd wifi status || true
     adb logcat -b crash -d | tail -200
     adb shell dumpsys activity activities | grep -E "mResumed|topResumed" || true
     adb logcat -d -s AndroidRuntime:E DEBUG:E libc:F | tail -150

@@ -1,0 +1,474 @@
+diff --git a/adapter/connections.go b/adapter/connections.go
+index a0b9c0ef..f9e7ece0 100644
+--- a/adapter/connections.go
++++ b/adapter/connections.go
+@@ -11,8 +11,9 @@ type ConnectionManager interface {
+ 	Lifecycle
+ 	Count() int
+ 	CloseAll()
+-	TrackConn(conn net.Conn) net.Conn
+-	TrackPacketConn(conn net.PacketConn) net.PacketConn
++	CloseForMobileHandoff()
++	TrackConn(conn net.Conn, migratable bool) net.Conn
++	TrackPacketConn(conn net.PacketConn, migratable bool) net.PacketConn
+ 	NewConnection(ctx context.Context, this N.Dialer, conn net.Conn, metadata InboundContext, onClose N.CloseHandlerFunc)
+ 	NewPacketConnection(ctx context.Context, this N.Dialer, conn N.PacketConn, metadata InboundContext, onClose N.CloseHandlerFunc)
+ }
+diff --git a/common/dialer/default.go b/common/dialer/default.go
+index 75fac2f3..f6ed2aae 100644
+--- a/common/dialer/default.go
++++ b/common/dialer/default.go
+@@ -31,6 +31,7 @@ var (
+ )
+ 
+ type DefaultDialer struct {
++	mobileHandoff          bool
+ 	dialer4                tfo.Dialer
+ 	dialer6                tfo.Dialer
+ 	udpDialer4             net.Dialer
+@@ -239,6 +240,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
+ 		netns:                  options.NetNs,
+ 		autoDetectBindFunc:     autoDetectBindFunc,
+ 		connectionManager:      connectionManager,
++		mobileHandoff:          options.MobileHandoff,
+ 		networkManager:         networkManager,
+ 		powerManager:           service.FromContext[*powerreport.Manager](ctx),
+ 		outboundManager:        service.FromContext[adapter.OutboundManager](ctx),
+@@ -439,7 +441,7 @@ func (d *DefaultDialer) trackConn(ctx context.Context, destination M.Socksaddr,
+ 		conn = &udpConn{Conn: conn, rawConn: rawConn}
+ 	}
+ 	if d.connectionManager != nil {
+-		conn = d.connectionManager.TrackConn(conn)
++		conn = d.connectionManager.TrackConn(conn, d.mobileHandoff)
+ 	}
+ 	if d.powerManager != nil {
+ 		recorder := d.powerManager.Recorder()
+@@ -469,7 +471,7 @@ func (d *DefaultDialer) trackPacketConn(ctx context.Context, destination M.Socks
+ 		return conn, err
+ 	}
+ 	if d.connectionManager != nil {
+-		conn = d.connectionManager.TrackPacketConn(conn)
++		conn = d.connectionManager.TrackPacketConn(conn, d.mobileHandoff)
+ 	}
+ 	if d.powerManager != nil {
+ 		recorder := d.powerManager.Recorder()
+diff --git a/option/outbound.go b/option/outbound.go
+index 5780929a..cf8f1e02 100644
+--- a/option/outbound.go
++++ b/option/outbound.go
+@@ -78,7 +78,8 @@ type DialerOptionsWrapper interface {
+ }
+ 
+ type DialerOptions struct {
+-	Detour string `json:"detour,omitempty" reference:"outbound"`
++	MobileHandoff bool   `json:"-"`
++	Detour        string `json:"detour,omitempty" reference:"outbound"`
+ 	AbstractDialerOptions
+ }
+ 
+diff --git a/protocol/hysteria2/mobile_handoff_test.go b/protocol/hysteria2/mobile_handoff_test.go
+new file mode 100644
+index 00000000..3ccf1a49
+--- /dev/null
++++ b/protocol/hysteria2/mobile_handoff_test.go
+@@ -0,0 +1,28 @@
++package hysteria2
++
++import (
++	"testing"
++
++	"github.com/sagernet/sing-box/option"
++)
++
++func TestMobileHandoffOutbound(t *testing.T) {
++	var basic option.Hysteria2OutboundOptions
++	if !supportsMobileHandoff(basic) {
++		t.Fatal("single-port Hysteria2 must be eligible")
++	}
++	for name, configure := range map[string]func(*option.Hysteria2OutboundOptions){
++		"detour":       func(o *option.Hysteria2OutboundOptions) { o.Detour = "relay" },
++		"interface":    func(o *option.Hysteria2OutboundOptions) { o.BindInterface = "wlan0" },
++		"routing mark": func(o *option.Hysteria2OutboundOptions) { o.RoutingMark = 1 },
++		"port hopping": func(o *option.Hysteria2OutboundOptions) { o.ServerPorts = []string{"8443:8453"} },
++		"obfuscation":  func(o *option.Hysteria2OutboundOptions) { o.Obfs = new(option.Hysteria2Obfs) },
++		"rendezvous":   func(o *option.Hysteria2OutboundOptions) { o.Realm = new(option.Hysteria2Realm) },
++	} {
++		o := basic
++		configure(&o)
++		if supportsMobileHandoff(o) {
++			t.Errorf("%s must use its configured dial path", name)
++		}
++	}
++}
+diff --git a/protocol/hysteria2/outbound.go b/protocol/hysteria2/outbound.go
+index 14e761fb..04717f93 100644
+--- a/protocol/hysteria2/outbound.go
++++ b/protocol/hysteria2/outbound.go
+@@ -76,6 +76,8 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
+ 			return nil, E.New("unknown obfs type: ", options.Obfs.Type)
+ 		}
+ 	}
++	handoffPolicy, _ := service.FromContext[adapter.NetworkManager](ctx).(interface{ AllowsMobileHandoff() bool })
++	options.MobileHandoff = handoffPolicy != nil && handoffPolicy.AllowsMobileHandoff() && supportsMobileHandoff(options)
+ 	realmSTUNServersIsDomain := options.Realm != nil && options.Realm.STUNServersIsDomain()
+ 	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
+ 		Context:          ctx,
+@@ -127,6 +129,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
+ 	}
+ 	networkList := options.Network.Build()
+ 	client, err := hysteria2.NewClient(hysteria2.ClientOptions{
++		NetworkHandoff:     options.MobileHandoff,
+ 		Context:            ctx,
+ 		Dialer:             outboundDialer,
+ 		Logger:             logger,
+@@ -211,6 +214,24 @@ func (h *Outbound) InterfaceUpdated(ctx context.Context) {
+ 	h.client.CloseWithError(E.New("network changed"))
+ }
+ 
++func supportsMobileHandoff(o option.Hysteria2OutboundOptions) bool {
++	return o.Obfs == nil && o.Realm == nil && len(o.ServerPorts) == 0 &&
++		o.Detour == "" && o.BindInterface == "" && o.Inet4BindAddress == nil && o.Inet6BindAddress == nil &&
++		o.RoutingMark == 0 && o.NetNs == "" && o.ProtectPath == "" && o.UDPBindPort == 0 &&
++		o.NetworkStrategy == nil && len(o.NetworkType) == 0 && len(o.FallbackNetworkType) == 0
++}
++
++// HandoffMobileNetwork keeps a validated QUIC session on the new Android path.
++// On failure the next dial opens a fresh session through the configured outbound.
++func (h *Outbound) HandoffMobileNetwork(ctx context.Context) {
++	if h.client.TryNetworkHandoff(ctx) {
++		return
++	}
++	if ctx.Err() == nil {
++		h.InterfaceUpdated(ctx)
++	}
++}
++
+ func (h *Outbound) MultiplexEnabled() bool {
+ 	return true
+ }
+diff --git a/route/conn.go b/route/conn.go
+index cff6b139..721e52e9 100644
+--- a/route/conn.go
++++ b/route/conn.go
+@@ -33,11 +33,16 @@ import (
+ 
+ var _ adapter.ConnectionManager = (*ConnectionManager)(nil)
+ 
++type trackedSocket struct {
++	io.Closer
++	migratable bool
++}
++
+ type ConnectionManager struct {
+ 	logger         logger.ContextLogger
+ 	urlTestHistory *urltest.HistoryStorage
+ 	access         sync.Mutex
+-	connections    list.List[io.Closer]
++	connections    list.List[trackedSocket]
+ }
+ 
+ func NewConnectionManager(ctx context.Context, logger logger.ContextLogger) *ConnectionManager {
+@@ -59,16 +64,24 @@ func (m *ConnectionManager) Start(stage adapter.StartStage, scope *adapter.Scope
+ }
+ 
+ func (m *ConnectionManager) Count() int {
++	m.access.Lock()
++	defer m.access.Unlock()
+ 	return m.connections.Len()
+ }
+ 
+-func (m *ConnectionManager) CloseAll() {
++func (m *ConnectionManager) CloseAll() { m.closeSockets(false) }
++
++func (m *ConnectionManager) CloseForMobileHandoff() { m.closeSockets(true) }
++
++func (m *ConnectionManager) closeSockets(keepMigratable bool) {
+ 	m.access.Lock()
+ 	var closers []io.Closer
+ 	for element := m.connections.Front(); element != nil; {
+ 		nextElement := element.Next()
+-		closers = append(closers, element.Value)
+-		m.connections.Remove(element)
++		if !keepMigratable || !element.Value.migratable {
++			closers = append(closers, element.Value.Closer)
++			m.connections.Remove(element)
++		}
+ 		element = nextElement
+ 	}
+ 	m.access.Unlock()
+@@ -77,9 +90,9 @@ func (m *ConnectionManager) CloseAll() {
+ 	}
+ }
+ 
+-func (m *ConnectionManager) TrackConn(conn net.Conn) net.Conn {
++func (m *ConnectionManager) TrackConn(conn net.Conn, migratable bool) net.Conn {
+ 	m.access.Lock()
+-	element := m.connections.PushBack(conn)
++	element := m.connections.PushBack(trackedSocket{Closer: conn, migratable: migratable})
+ 	m.access.Unlock()
+ 	return &trackedConn{
+ 		Conn:    conn,
+@@ -88,9 +101,9 @@ func (m *ConnectionManager) TrackConn(conn net.Conn) net.Conn {
+ 	}
+ }
+ 
+-func (m *ConnectionManager) TrackPacketConn(conn net.PacketConn) net.PacketConn {
++func (m *ConnectionManager) TrackPacketConn(conn net.PacketConn, migratable bool) net.PacketConn {
+ 	m.access.Lock()
+-	element := m.connections.PushBack(conn)
++	element := m.connections.PushBack(trackedSocket{Closer: conn, migratable: migratable})
+ 	m.access.Unlock()
+ 	return &trackedPacketConn{
+ 		PacketConn: conn,
+@@ -419,7 +432,7 @@ func (m *ConnectionManager) packetConnectionCopy(ctx context.Context, source N.P
+ type trackedConn struct {
+ 	net.Conn
+ 	manager *ConnectionManager
+-	element *list.Element[io.Closer]
++	element *list.Element[trackedSocket]
+ }
+ 
+ func (c *trackedConn) Close() error {
+@@ -444,7 +457,7 @@ func (c *trackedConn) WriterReplaceable() bool {
+ type trackedPacketConn struct {
+ 	net.PacketConn
+ 	manager *ConnectionManager
+-	element *list.Element[io.Closer]
++	element *list.Element[trackedSocket]
+ }
+ 
+ func (c *trackedPacketConn) Close() error {
+diff --git a/route/mobile_handoff.go b/route/mobile_handoff.go
+new file mode 100644
+index 00000000..287a07c9
+--- /dev/null
++++ b/route/mobile_handoff.go
+@@ -0,0 +1,109 @@
++package route
++
++import (
++	"context"
++	"sync"
++
++	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/option"
++)
++
++// Active streams can survive a handoff only if changing networks cannot change
++// their routing policy. Complex policies use the ordinary network reset.
++func mobileHandoffAllowed(route option.RouteOptions, dns option.DNSOptions) bool {
++	if !route.AutoDetectInterface || route.DefaultInterface != "" || route.OverrideAndroidVPN || route.DefaultMark != 0 ||
++		route.DefaultNetworkStrategy != nil || len(route.DefaultNetworkType) != 0 ||
++		len(route.DefaultFallbackNetworkType) != 0 || len(route.RuleSet) != 0 {
++		return false
++	}
++	for _, rule := range dns.Rules {
++		if rule.Type != C.RuleTypeDefault {
++			return false
++		}
++		r := rule.DefaultOptions
++		if len(r.NetworkType) != 0 || r.NetworkIsExpensive || r.NetworkIsConstrained ||
++			len(r.WIFISSID) != 0 || len(r.WIFIBSSID) != 0 || r.InterfaceAddress != nil ||
++			r.NetworkInterfaceAddress != nil || len(r.DefaultInterfaceAddress) != 0 ||
++			len(r.SourceMACAddress) != 0 || len(r.SourceHostname) != 0 || len(r.PreferredBy) != 0 || len(r.RuleSet) != 0 {
++			return false
++		}
++	}
++	for _, rule := range route.Rules {
++		if rule.Type != C.RuleTypeDefault {
++			return false
++		}
++		r := rule.DefaultOptions
++		if len(r.NetworkType) != 0 || r.NetworkIsExpensive || r.NetworkIsConstrained ||
++			len(r.WIFISSID) != 0 || len(r.WIFIBSSID) != 0 || r.InterfaceAddress != nil ||
++			r.NetworkInterfaceAddress != nil || len(r.DefaultInterfaceAddress) != 0 ||
++			len(r.SourceMACAddress) != 0 || len(r.SourceHostname) != 0 || len(r.PreferredBy) != 0 || len(r.RuleSet) != 0 {
++			return false
++		}
++		switch r.Action {
++		case C.RuleActionTypeSniff, C.RuleActionTypeHijackDNS, C.RuleActionTypeReject:
++		case C.RuleActionTypeRoute:
++			if r.RouteOptions.NetworkStrategy != nil {
++				return false
++			}
++		default:
++			return false
++		}
++	}
++	return true
++}
++
++func (r *NetworkManager) AllowsMobileHandoff() bool {
++	return r.allowMobileHandoff
++}
++
++type mobilePathUpdater interface {
++	HandoffMobileNetwork(context.Context)
++}
++
++func (r *NetworkManager) handoffMobileOutbounds(ctx context.Context) bool {
++	inbounds := r.inbound.Inbounds()
++	if len(inbounds) != 1 || inbounds[0].Type() != C.TypeTun || len(r.endpoint.Endpoints()) != 0 {
++		return false
++	}
++	var tunnels []mobilePathUpdater
++	var listeners []adapter.InterfaceUpdateListener
++	for _, outbound := range r.outbound.Outbounds() {
++		if tunnel, ok := outbound.(mobilePathUpdater); ok {
++			tunnels = append(tunnels, tunnel)
++			continue
++		}
++		switch outbound.Type() {
++		case C.TypeDirect, C.TypeURLTest, C.TypeSelector, C.TypeBlock, C.TypeDNS:
++			if listener, ok := outbound.(adapter.InterfaceUpdateListener); ok {
++				listeners = append(listeners, listener)
++			}
++		default:
++			return false
++		}
++	}
++	if len(tunnels) == 0 {
++		return false
++	}
++
++	// Direct sockets and network-bound transports must redial. The live QUIC
++	// clients own their old and new sockets until the new path is validated.
++	if r.connectionManager != nil {
++		r.connectionManager.CloseForMobileHandoff()
++	}
++	var pending sync.WaitGroup
++	for _, tunnel := range tunnels {
++		pending.Add(1)
++		go func(tunnel mobilePathUpdater) {
++			defer pending.Done()
++			tunnel.HandoffMobileNetwork(ctx)
++		}(tunnel)
++	}
++	pending.Wait()
++	if ctx.Err() == nil {
++		for _, listener := range listeners {
++			listener.InterfaceUpdated(ctx)
++		}
++	}
++	return true
++}
+diff --git a/route/mobile_handoff_test.go b/route/mobile_handoff_test.go
+new file mode 100644
+index 00000000..0f976e18
+--- /dev/null
++++ b/route/mobile_handoff_test.go
+@@ -0,0 +1,80 @@
++package route
++
++import (
++	"io"
++	"net"
++	"testing"
++	"time"
++
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/option"
++)
++
++func TestMobileHandoffPolicy(t *testing.T) {
++	var dns option.DNSOptions
++	route := option.RouteOptions{AutoDetectInterface: true}
++	dnsRule := option.Rule{Type: C.RuleTypeDefault}
++	dnsRule.DefaultOptions.Action = C.RuleActionTypeHijackDNS
++	dnsRule.DefaultOptions.Protocol = []string{"dns"}
++	route.Rules = []option.Rule{dnsRule}
++	if !mobileHandoffAllowed(route, dns) {
++		t.Fatal("basic Hysteria2 profile must be eligible")
++	}
++	dns.Rules = []option.DNSRule{{Type: C.RuleTypeDefault}}
++	dns.Rules[0].DefaultOptions.DomainSuffix = []string{"example.org"}
++	if !mobileHandoffAllowed(route, dns) {
++		t.Fatal("fixed DNS routes can use the new path")
++	}
++	dns.Rules[0].DefaultOptions.NetworkIsExpensive = true
++	if mobileHandoffAllowed(route, dns) {
++		t.Fatal("network-specific DNS rules must be re-evaluated")
++	}
++	dns.Rules = nil
++	for name, change := range map[string]func(*option.RouteOptions){
++		"fixed interface":    func(r *option.RouteOptions) { r.DefaultInterface = "wlan0" },
++		"indirect rule set":  func(r *option.RouteOptions) { r.RuleSet = []option.RuleSet{{}} },
++		"wifi-specific rule": func(r *option.RouteOptions) { r.Rules[0].DefaultOptions.WIFISSID = []string{"office"} },
++		"metered rule":       func(r *option.RouteOptions) { r.Rules[0].DefaultOptions.NetworkIsExpensive = true },
++		"bypass":             func(r *option.RouteOptions) { r.Rules[0].DefaultOptions.Action = C.RuleActionTypeBypass },
++	} {
++		r := route
++		r.Rules = []option.Rule{dnsRule}
++		change(&r)
++		if mobileHandoffAllowed(r, dns) {
++			t.Errorf("%s would bypass policy re-evaluation", name)
++		}
++	}
++}
++
++func TestMobileHandoffSockets(t *testing.T) {
++	var manager ConnectionManager
++	direct, directPeer := net.Pipe()
++	tunnel, tunnelPeer := net.Pipe()
++	defer directPeer.Close()
++	defer tunnelPeer.Close()
++	directSocket := manager.TrackConn(direct, false)
++	tunnelSocket := manager.TrackConn(tunnel, true)
++	defer directSocket.Close()
++	defer tunnelSocket.Close()
++	manager.CloseForMobileHandoff()
++	if manager.Count() != 1 {
++		t.Fatal("only the migrating socket should remain tracked")
++	}
++	directPeer.SetReadDeadline(time.Now().Add(time.Second))
++	var data [1]byte
++	if _, err := directPeer.Read(data[:]); err != io.EOF {
++		t.Fatalf("old direct socket: %v", err)
++	}
++	go func() { _, _ = tunnelSocket.Write([]byte{42}) }()
++	tunnelPeer.SetReadDeadline(time.Now().Add(time.Second))
++	if _, err := io.ReadFull(tunnelPeer, data[:]); err != nil || data[0] != 42 {
++		t.Fatal("live tunnel was closed")
++	}
++	manager.CloseAll()
++	if manager.Count() != 0 {
++		t.Fatal("full teardown retained the tunnel socket")
++	}
++	if _, err := tunnelPeer.Read(data[:]); err != io.EOF {
++		t.Fatalf("final teardown: %v", err)
++	}
++}
+diff --git a/route/network.go b/route/network.go
+index 1ff6e49e..fbc2eb31 100644
+--- a/route/network.go
++++ b/route/network.go
+@@ -63,6 +63,7 @@ type NetworkManager struct {
+ 	interfaceUpdateAccess   sync.Mutex
+ 	interfaceUpdateCancel   context.CancelFunc
+ 	networkResetPending     bool
++	allowMobileHandoff      bool
+ 	resetRunAccess          sync.Mutex
+ 	powerUpdateAccess       sync.Mutex
+ 	powerUpdateCancel       context.CancelFunc
+@@ -81,6 +82,7 @@ func NewNetworkManager(ctx context.Context, logger logger.ContextLogger, options
+ 	}
+ 	nm := &NetworkManager{
+ 		ctx:                 ctx,
++		allowMobileHandoff:  C.IsAndroid && mobileHandoffAllowed(options, dnsOptions),
+ 		logger:              logger,
+ 		interfaceFinder:     control.NewDefaultInterfaceFinder(),
+ 		autoDetectInterface: options.AutoDetectInterface,
+@@ -566,7 +568,11 @@ func (r *NetworkManager) updateInterface(ctx context.Context, defaultInterface *
+ 	}
+ 	r.interfaceUpdateAccess.Unlock()
+ 	if resetNetwork {
+-		r.ResetNetwork(ctx)
++		if r.allowMobileHandoff && r.handoffMobileOutbounds(ctx) {
++			r.router.ResetNetwork()
++		} else {
++			r.ResetNetwork(ctx)
++		}
+ 	}
+ }
+ 

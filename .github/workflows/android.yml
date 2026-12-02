@@ -48,9 +48,12 @@ jobs:
           android_jar="$ANDROID_HOME/platforms/android-37.1/android.jar"
           kotlinc -cp "$jar:$android_jar" \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraRelays.kt \
+            android/overlay/java/io/nekohasekai/sfa/bg/HydraTimeoutRecovery.kt \
             android/overlay/java/io/nekohasekai/sfa/compose/screen/settings/HydraRuleSetRoute.kt \
-            android/tests/HydraRoutingTest.kt -include-runtime -d "$RUNNER_TEMP/routing-checks.jar"
+            android/tests/HydraRoutingTest.kt android/tests/HydraTimeoutRecoveryTest.kt \
+            -include-runtime -d "$RUNNER_TEMP/routing-checks.jar"
           java -cp "$jar:$android_jar:$RUNNER_TEMP/routing-checks.jar" HydraRoutingTestKt
+          java -cp "$RUNNER_TEMP/routing-checks.jar" io.nekohasekai.sfa.bg.HydraTimeoutRecoveryTestKt
       - run: bash android/build.sh
         env:
           HYDRA_ANDROID_KEYSTORE: ${{ secrets.HYDRA_ANDROID_KEYSTORE }}
@@ -90,6 +93,8 @@ jobs:
           path: |
             hydra-android-connected.png
             hydra-android-settings.png
+            handoff-stream.txt
+            side-stream.txt
             test-server.log
             fixture.log
   release:
