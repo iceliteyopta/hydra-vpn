@@ -74,6 +74,9 @@ echo 'b04afa4f758921fdfe81125ac8603e88879845a57f81f268af92c4a48ae7d4a6  previous
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then
+    adb exec-out screencap -p > hydra-android-failure.png || true
+    adb shell pm get-app-links --user 0 io.github.iceliteyopta.hydra.neutral || true
+    adb logcat -d -s HydraCatalog:W | tail -40 || true
     adb shell dumpsys connectivity | grep -E '^ *NetworkAgentInfo\{|Active default network:' || true
     adb shell cmd wifi status || true
     adb logcat -b crash -d | tail -200
