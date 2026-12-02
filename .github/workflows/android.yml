@@ -5,6 +5,8 @@ on:
     branches: [rust-android-port]
     paths-ignore:
       - 'android/ui-test.*'
+      - 'android/tests/HydraTextInput.java'
+      - 'android/tests/HydraRouteProbe.java'
       - '.github/workflows/android-retest.yml'
 permissions:
   contents: read
@@ -49,10 +51,12 @@ jobs:
           kotlinc -cp "$jar:$android_jar" \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraRelays.kt \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraTimeoutRecovery.kt \
+            android/overlay/java/io/nekohasekai/sfa/bg/HydraSmartRouting.kt \
             android/overlay/java/io/nekohasekai/sfa/compose/screen/settings/HydraRuleSetRoute.kt \
-            android/tests/HydraRoutingTest.kt android/tests/HydraTimeoutRecoveryTest.kt \
+            android/tests/HydraRoutingTest.kt android/tests/HydraTimeoutRecoveryTest.kt android/tests/HydraSmartRoutingTest.kt \
             -include-runtime -d "$RUNNER_TEMP/routing-checks.jar"
           java -cp "$jar:$android_jar:$RUNNER_TEMP/routing-checks.jar" HydraRoutingTestKt
+          java -cp "$jar:$RUNNER_TEMP/routing-checks.jar" HydraSmartRoutingTestKt
           java -cp "$RUNNER_TEMP/routing-checks.jar" io.nekohasekai.sfa.bg.HydraTimeoutRecoveryTestKt
       - run: bash android/build.sh
         env:

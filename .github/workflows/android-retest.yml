@@ -5,6 +5,7 @@ on:
     paths:
       - 'android/ui-test.*'
       - 'android/tests/HydraTextInput.java'
+      - 'android/tests/HydraRouteProbe.java'
       - '.github/workflows/android-retest.yml'
 permissions:
   contents: read

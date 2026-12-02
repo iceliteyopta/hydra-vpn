@@ -1,0 +1,32 @@
+<resources>
+    <string name="hydra_smart_title">Умная маршрутизация</string>
+    <string name="hydra_smart_mode">Режим маршрутизации</string>
+    <string name="hydra_smart_profile">По правилам профиля</string>
+    <string name="hydra_smart_ru">Российский трафик напрямую</string>
+    <string name="hydra_smart_selective">Только выбранные приложения через VPN</string>
+    <string name="hydra_smart_profile_hint">Используются правила выбранного профиля и настройки прокси для отдельных приложений.</string>
+    <string name="hydra_smart_ru_hint">Домены в российских зонах, известные сервисы и IP-диапазоны, зарегистрированные в России, открываются напрямую. Списки определяют регион приблизительно и обновляются вместе с Hydra. Остальной трафик идёт через VPN.</string>
+    <string name="hydra_smart_selective_hint">Через VPN идут выбранные приложения и сама Hydra. Остальные, включая новые, выходят напрямую. Android может их заблокировать, если включена блокировка соединений без VPN.</string>
+    <string name="hydra_smart_local_model">Распознавать незнакомые домены на устройстве</string>
+    <string name="hydra_smart_model_hint">Локальный ИИ обновляется вместе с Hydra и распознаёт дополнительные российские домены. При неуверенном результате используется VPN.</string>
+    <string name="hydra_smart_ru_priority">Ручной выбор для приложения имеет приоритет над автоматикой. Явные блокировки из профиля продолжают действовать.</string>
+    <string name="hydra_smart_overrides">В этом режиме используется свой список приложений вместо списка из настроек прокси.</string>
+    <string name="hydra_smart_next">Изменения вступят в силу при следующем подключении.</string>
+    <string name="hydra_smart_apps">Выбрать приложения</string>
+    <string name="hydra_smart_counts">Через VPN: %1$d · Напрямую: %2$d</string>
+    <string name="hydra_smart_selected_count">Выбрано приложений: %1$d</string>
+    <string name="hydra_smart_search">Поиск установленных приложений</string>
+    <string name="hydra_smart_only_selected">Только выбранные</string>
+    <string name="hydra_smart_only_overrides">Только исключения</string>
+    <string name="hydra_smart_default">По правилам режима</string>
+    <string name="hydra_smart_vpn">Через VPN</string>
+    <string name="hydra_smart_direct">Напрямую</string>
+    <string name="hydra_smart_uninstalled">Не установлено</string>
+    <string name="hydra_smart_no_matches">Приложения не найдены</string>
+    <string name="hydra_smart_done">Готово</string>
+    <string name="hydra_smart_retry">Повторить</string>
+    <string name="hydra_smart_replace">Задать заново</string>
+    <string name="hydra_smart_read_error">Не удалось прочитать сохранённые настройки. Выберите режим и сохраните его ещё раз.</string>
+    <string name="hydra_smart_save_error">Не удалось сохранить настройки. Попробуйте ещё раз.</string>
+    <string name="hydra_smart_apps_error">Не удалось загрузить список приложений. Сохранённые исключения доступны.</string>
+</resources>

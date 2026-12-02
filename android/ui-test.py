@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+import secrets
 import select
 import socket
 import socketserver
@@ -11,9 +12,13 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PACKAGE = "io.github.iceliteyopta.hydra.vpn"
+PROBE = "io.github.iceliteyopta.hydra.test"
+CONTROL = "io.github.iceliteyopta.hydra.control"
+NEUTRAL = "io.github.iceliteyopta.hydra.neutral"
 
 
 def adb(*args):
@@ -60,14 +65,33 @@ def label(name):
     return wait_for(lambda n: n.get("text") == name and n.get("package") == PACKAGE)
 
 
-def import_link(uri):
-    tap(label("Enter Hysteria2 link"))
+def scroll_to(text):
+    for _ in range(12):
+        visible = nodes()
+        node = next((n for n in visible if n.get("text") == text and n.get("package") == PACKAGE), None)
+        if node is not None:
+            return node.attrib
+        area = next((n for n in visible if n.get("scrollable") == "true" and n.get("package") == PACKAGE), None)
+        if area is None:
+            break
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", area.get("bounds")))
+        x = (x1 + x2) // 2
+        adb("shell", "input", "swipe", str(x), str(y2 - 20), str(x), str(y1 + 20), "380")
+    return label(text)
+
+
+def set_field(value):
     wait_for(lambda n: n.get("class") == "android.widget.EditText" and n.get("package") == PACKAGE)
-    encoded = base64.urlsafe_b64encode(uri.encode()).decode()
+    encoded = base64.urlsafe_b64encode(value.encode()).decode()
     result = adb("shell", "am", "instrument", "-w", "-r", "-e", "value", encoded,
                  "io.github.iceliteyopta.hydra.test/.HydraTextInput")
     if "INSTRUMENTATION_CODE: -1" not in result:
         raise RuntimeError(f"Android UI text action failed: {result}")
+
+
+def import_link(uri):
+    tap(label("Enter Hysteria2 link"))
+    set_field(uri)
     tap(label("Save profile"))
 
 
@@ -86,6 +110,120 @@ def expect_path(tag, timeout=115):
             return
         time.sleep(2)
     raise RuntimeError("No data delivery through " + tag)
+
+
+@contextmanager
+def route_markers():
+    class Marker(BaseHTTPRequestHandler):
+        def do_GET(self):
+            route = "direct" if self.server.server_port == 28080 else "vpn"
+            body = f"{route}:{self.path[1:]}\n".encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    # Both packages request 10.0.2.2:28080. Only the server behind Hysteria2
+    # rewrites this one destination to the second port.
+    with ThreadingHTTPServer(("127.0.0.1", 28080), Marker) as direct, ThreadingHTTPServer(("127.0.0.1", 28081), Marker) as tunneled:
+        for server in (direct, tunneled):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield
+        finally:
+            direct.shutdown()
+            tunneled.shutdown()
+
+
+def expect_app_route(package, expected, host="unrelated-hydra-fixture.invalid"):
+    nonce = secrets.token_hex(8)
+    log = Path("test-server.log")
+    offset = log.stat().st_size
+    answer = adb("shell", "am", "instrument", "-w", "-r", "-e", "nonce", nonce, "-e", "host", host,
+                 package + "/" + PROBE + ".HydraRouteProbe")
+    uid = re.search(r"^INSTRUMENTATION_RESULT: uid=(\d+)", answer, flags=re.MULTILINE)
+    ok = ("INSTRUMENTATION_CODE: -1" in answer and uid
+          and f"INSTRUMENTATION_RESULT: route={expected}:{nonce}" in answer)
+    if not ok:
+        raise RuntimeError(f"{package} did not receive the {expected} response for {host}: {answer}")
+    with log.open("rb") as stream:
+        stream.seek(offset)
+        used_tunnel = any("[primary-fixture]" in line and "connection to 10.0.2.2:28080" in line
+                          for line in stream.read().decode(errors="replace").splitlines())
+    assert used_tunnel == (expected == "vpn"), f"Hysteria2 server disagrees with marker for {package}"
+    print(f"Application {package} (uid {uid[1]}) received the {expected} reply for {host}", flush=True)
+    return int(uid[1])
+
+
+def set_routing_mode(current, target, choices=(), saved_count=None):
+    tap(label("Settings"))
+    tap(scroll_to("Smart routing"))
+    tap(label(current))
+    tap(label(target))
+    if saved_count is not None:
+        scroll_to(saved_count)
+    if choices:
+        tap(scroll_to("Choose apps"))
+        set_field("Hydra route")
+        for app, override in choices:
+            tap(label(app))
+            if override:
+                tap(label(override))
+        tap(label("Done"))
+    tap(label("Save"))
+    label(target)
+    tap(label("Dashboard"))
+
+
+def check_package_routes(probes):
+    tap(label("Connect"))
+    label("Connected")
+    uids = {}
+    for package, path, host in probes:
+        uids[package] = expect_app_route(package, path, host)
+    assert len(set(uids.values())) == len(uids), "Package probes unexpectedly share an Android UID"
+    tap(label("Disconnect"))
+    label("Disconnected")
+
+
+def check_smart_routing():
+    selective = "Selected apps via VPN"
+    russian = "Russian traffic directly"
+    domestic = "hydra-fixture.example.ru"
+    foreign = "unrelated-hydra-fixture.invalid"
+    model_host = "www.sbernovosti.com"
+    selected_probes = ((PROBE, "vpn", domestic), (CONTROL, "direct", foreign))
+    with route_markers():
+        expect_app_route(CONTROL, "direct")
+        set_routing_mode("Profile rules", selective, [("Hydra route probe", None)])
+        # Reopen the app from a cold process before starting the service.
+        adb("shell", "am", "force-stop", PACKAGE)
+        adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
+        label("HydraNew")
+        tap(label("Settings"))
+        tap(scroll_to("Smart routing"))
+        label(selective)
+        label("Selected apps: 1")
+        tap(label("Cancel"))
+        tap(label("Dashboard"))
+        check_package_routes(selected_probes)
+
+        # Reverse both manual routes in RU mode. A third, unruled UID exercises
+        # domain-based decisions at the same physical IP and destination port.
+        set_routing_mode(selective, russian, [("Hydra route probe", "Direct"),
+                         ("Hydra route control", "Via VPN")], saved_count="Via VPN: 0 · Direct: 0")
+        check_package_routes(((PROBE, "direct", foreign), (CONTROL, "vpn", domestic),
+                              (NEUTRAL, "direct", domestic), (NEUTRAL, "vpn", foreign),
+                              (NEUTRAL, "direct", model_host)))
+        tap(label("Settings"))
+        tap(scroll_to("Smart routing"))
+        tap(scroll_to("Classify unfamiliar domains on this device"))
+        tap(label("Save"))
+        tap(label("Dashboard"))
+        check_package_routes(((NEUTRAL, "vpn", model_host), (NEUTRAL, "direct", domestic)))
+        set_routing_mode(russian, selective, saved_count="Selected apps: 1")
+        check_package_routes(selected_probes)
+        set_routing_mode(selective, "Profile rules")
 
 
 @contextmanager
@@ -257,7 +395,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2502, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2503, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()
@@ -280,6 +418,7 @@ label("Disconnected")
 # Exercise the candidate’s own Kotlin and native importer after proving the saved profile works.
 import_link("HY2://hydratest@10.0.2.2:8443?insecure=1#HydraNew")
 label("HydraNew")
+check_smart_routing()
 
 tap(label("Settings"))
 label("Edit active profile")
@@ -303,21 +442,6 @@ for _ in range(5):
 label("debug")
 
 # Verify that a mandatory tunnel can be assigned without opening the JSON editor.
-def scroll_to(text):
-    for _ in range(12):
-        visible = nodes()
-        node = next((n for n in visible if n.get("text") == text and n.get("package") == PACKAGE), None)
-        if node is not None:
-            return node.attrib
-        area = next((n for n in visible if n.get("scrollable") == "true" and n.get("package") == PACKAGE), None)
-        if area is None:
-            break
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", area.get("bounds")))
-        x = (x1 + x2) // 2
-        adb("shell", "input", "swipe", str(x), str(y2 - 20), str(x), str(y1 + 20), "380")
-    return label(text)
-
-
 tap(scroll_to("Require tunnel for an app"))
 tap(scroll_to("package_name"))
 tap(label("domain_suffix"))

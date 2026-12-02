@@ -65,6 +65,7 @@ internal fun <T> Choice(
 
 @Composable
 fun HydraProfileSettings() {
+    HydraSmartSettings()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var edit by remember { mutableStateOf<EditableProfile?>(null) }

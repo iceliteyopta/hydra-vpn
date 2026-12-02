@@ -36,14 +36,17 @@ index 85b7869..743be68 100644
          }
      }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 11174c0..646c760 100644
+index 11174c0..48b81ab 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -72,13 +72,51 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -72,13 +72,54 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
      }
  
 -    var fileDescriptor: ParcelFileDescriptor? = null
++    @Volatile var useProfileRouting = true
++        private set
++
 +    @Volatile var fileDescriptor: ParcelFileDescriptor? = null
  
      private val status = MutableLiveData(Status.Stopped)
@@ -92,7 +95,7 @@ index 11174c0..646c760 100644
      private val idleModeUpdates = Channel<Boolean>(Channel.UNLIMITED)
  
      init {
-@@ -146,11 +184,15 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -146,25 +187,13 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_starting)
              }
  
@@ -102,15 +105,29 @@ index 11174c0..646c760 100644
 +                if (service is VPNService) service.updateUnderlyingNetwork(network)
 +            }
  
-+            val runtime = HydraRelays.prepare(service, profile.id, content)
-             try {
-                 commandServer.startOrReloadService(
+-            try {
+-                commandServer.startOrReloadService(
 -                    content,
-+                    runtime.content,
-                     OverrideOptions().apply {
-                         autoRedirect = Settings.autoRedirect
-                         if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
-@@ -188,6 +230,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+-                    OverrideOptions().apply {
+-                        autoRedirect = Settings.autoRedirect
+-                        if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
+-                            val appList = Settings.getEffectivePerAppProxyList()
+-                            if (Settings.getEffectivePerAppProxyMode() == Settings.PER_APP_PROXY_INCLUDE) {
+-                                includePackage =
+-                                    PlatformInterfaceWrapper.StringArray((appList + Application.application.packageName).iterator())
+-                            } else {
+-                                excludePackage =
+-                                    PlatformInterfaceWrapper.StringArray((appList - Application.application.packageName).iterator())
+-                            }
+-                        }
+-                    },
+-                )
++            val runtime = try {
++                startProfile(profile.id, content)
+             } catch (e: Exception) {
+                 stopAndAlert(Alert.CreateService, e.message)
+                 return
+@@ -188,12 +217,36 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_started)
              }
              notification.start()
@@ -119,26 +136,58 @@ index 11174c0..646c760 100644
          } catch (e: Exception) {
              stopAndAlert(Alert.StartService, e.message)
              return
-@@ -231,8 +275,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+         }
+     }
+ 
++    private suspend fun startProfile(profileId: Long, content: String): HydraRelays.Runtime {
++        val policy = HydraSmartPrefs.read(service)
++        val configured = HydraSmartRouting.prepare(content, policy, service.packageName) {
++            service.assets.open("hydra-routing/ru.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
++        }
++        val runtime = HydraRelays.prepare(service, profileId, configured)
++        val overrides = OverrideOptions().apply {
++            autoRedirect = Settings.autoRedirect
++            if (policy.mode == "profile" && Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
++                val apps = Settings.getEffectivePerAppProxyList()
++                if (Settings.getEffectivePerAppProxyMode() == Settings.PER_APP_PROXY_INCLUDE) {
++                    includePackage = PlatformInterfaceWrapper.StringArray((apps + service.packageName).iterator())
++                } else {
++                    excludePackage = PlatformInterfaceWrapper.StringArray((apps - service.packageName).iterator())
++                }
++            }
++        }
++        useProfileRouting = policy.mode == "profile"
++        commandServer.startOrReloadService(runtime.content, overrides)
++        return runtime
++    }
++
+     override fun serviceStop() {
+         notification.close()
+         status.postValue(Status.Starting)
+@@ -231,20 +284,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
          lastProfileName = profile.name
          try {
-+            val runtime = HydraRelays.prepare(service, profile.id, content)
-             commandServer.startOrReloadService(
+-            commandServer.startOrReloadService(
 -                content,
-+                runtime.content,
-                 OverrideOptions().apply {
-                     autoRedirect = Settings.autoRedirect
-                     if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
-@@ -245,6 +290,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
-                     }
-                 },
-             )
+-                OverrideOptions().apply {
+-                    autoRedirect = Settings.autoRedirect
+-                    if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
+-                        val appList = Settings.getEffectivePerAppProxyList()
+-                        if (Settings.getEffectivePerAppProxyMode() == Settings.PER_APP_PROXY_INCLUDE) {
+-                            includePackage = PlatformInterfaceWrapper.StringArray((appList + Application.application.packageName).iterator())
+-                        } else {
+-                            excludePackage = PlatformInterfaceWrapper.StringArray((appList - Application.application.packageName).iterator())
+-                        }
+-                    }
+-                },
+-            )
++            val runtime = startProfile(profile.id, content)
 +            watchTunnels(runtime)
          } catch (e: Exception) {
              stopAndAlert(Alert.CreateService, e.message)
              return
-@@ -288,6 +334,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -288,6 +329,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      private fun stopService() {
          if (status.value != Status.Started) return
          status.value = Status.Stopping
@@ -146,7 +195,7 @@ index 11174c0..646c760 100644
          if (receiverRegistered) {
              service.unregisterReceiver(receiver)
              receiverRegistered = false
-@@ -390,6 +437,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -390,6 +432,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      internal fun onBind(): IBinder = binder
  
      internal fun onDestroy() {
@@ -154,7 +203,7 @@ index 11174c0..646c760 100644
          idleModeUpdates.cancel()
          idleModeScope.cancel()
          binder.close()
-@@ -404,7 +452,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -404,7 +447,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          val builder =
              NotificationCompat.Builder(service, channel).setShowWhen(false)
                  .setContentTitle(notification.title).setContentText(notification.body)
@@ -274,7 +323,7 @@ index c111d63..e18ed58 100644
          )
      }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
-index fad2b8f..e06694b 100644
+index fad2b8f..4b4b1ab 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt
 @@ -2,6 +2,7 @@ package io.nekohasekai.sfa.bg
@@ -293,7 +342,7 @@ index fad2b8f..e06694b 100644
  import io.nekohasekai.sfa.database.Settings
  import io.nekohasekai.sfa.ktx.toIpPrefix
  import io.nekohasekai.sfa.ktx.toList
-@@ -55,12 +57,28 @@ class VPNService :
+@@ -55,19 +57,35 @@ class VPNService :
      var systemProxyAvailable = false
      var systemProxyEnabled = false
  
@@ -323,6 +372,14 @@ index fad2b8f..e06694b 100644
                  .setMtu(options.mtu)
  
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+             builder.setMetered(false)
+         }
+ 
+-        if (Settings.allowBypass) {
++        if (service.useProfileRouting && Settings.allowBypass) {
+             builder.allowBypass()
+         }
+ 
 @@ -181,10 +199,14 @@ class VPNService :
              systemProxyEnabled = false
          }
