@@ -4,6 +4,7 @@ on:
     branches: [rust-android-port]
     paths:
       - 'android/ui-test.*'
+      - 'android/tests/HydraTextInput.java'
       - '.github/workflows/android-retest.yml'
 permissions:
   contents: read

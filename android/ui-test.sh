@@ -1,5 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
+input_tool=$(mktemp -d)
+build_tools=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+mkdir "$input_tool/classes"
+cat > "$input_tool/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.iceliteyopta.hydra.test">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <application android:hasCode="true" android:testOnly="true"/>
+    <instrumentation android:name=".HydraTextInput" android:targetPackage="io.github.iceliteyopta.hydra.test"/>
+</manifest>
+XML
+javac --release 8 -cp "$platform" -d "$input_tool/classes" android/tests/HydraTextInput.java
+"$build_tools/d8" --min-api 26 --lib "$platform" --output "$input_tool" "$input_tool/classes/io/github/iceliteyopta/hydra/test/HydraTextInput.class"
+"$build_tools/aapt2" link -I "$platform" --manifest "$input_tool/AndroidManifest.xml" -o "$input_tool/input.apk"
+zip -q -j "$input_tool/input.apk" "$input_tool/classes.dex"
+keytool -genkeypair -noprompt -keystore "$input_tool/test.p12" -storepass android -keypass android -alias input -keyalg RSA -keysize 2048 -validity 2 -dname CN=HydraTest
+"$build_tools/apksigner" sign --ks "$input_tool/test.p12" --ks-pass pass:android "$input_tool/input.apk"
+adb install -t "$input_tool/input.apk"
 engine=sing-box-1.14.4-linux-amd64
 curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/$engine.tar.gz" | tar -xz
 openssl req -x509 -newkey rsa:2048 -nodes -keyout test.key -out test.crt -days 1 -subj /CN=hydra-test

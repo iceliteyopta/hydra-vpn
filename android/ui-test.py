@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the signed universal APK through its Android UI and VPN service."""
+import base64
 import json
 import re
 import select
@@ -59,19 +60,12 @@ def label(name):
 
 def import_link(uri):
     tap(label("Enter Hysteria2 link"))
-    tap(wait_for(lambda n: n.get("class") == "android.widget.EditText"))
-    # Android's synthetic bulk text events can overrun a cold Compose password field.
-    # Wait for the field to reflect the complete URI before saving the profile.
-    for attempt in range(3):
-        if attempt:
-            adb("shell", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A")
-            adb("shell", "input keyevent KEYCODE_DEL")
-        adb("shell", " && ".join("input text '" + char + "' && sleep 0.12" for char in uri))
-        if any(n.get("class") == "android.widget.EditText" and len(n.get("text", "")) == len(uri) for n in nodes()):
-            break
-    else:
-        raise RuntimeError("Android did not enter the complete test profile URI")
-    adb("shell", "input keyevent KEYCODE_BACK")
+    wait_for(lambda n: n.get("class") == "android.widget.EditText" and n.get("package") == PACKAGE)
+    encoded = base64.urlsafe_b64encode(uri.encode()).decode()
+    result = adb("shell", "am", "instrument", "-w", "-r", "-e", "value", encoded,
+                 "io.github.iceliteyopta.hydra.test/.HydraTextInput")
+    if "INSTRUMENTATION_CODE: -1" not in result:
+        raise RuntimeError(f"Android UI text action failed: {result}")
     tap(label("Save profile"))
 
 
