@@ -14,6 +14,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.R
+import io.nekohasekai.sfa.compose.theme.GlassDialogShape
+import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+import io.nekohasekai.sfa.compose.theme.HydraPanel
+import io.nekohasekai.sfa.compose.theme.hydraGlass
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.database.TypedProfile
@@ -68,7 +72,7 @@ fun HydraProfileSettings() {
     var busy by remember { mutableStateOf(false) }
     val noProfile = stringResource(R.string.hydra_empty)
     val remote = stringResource(R.string.hydra_remote)
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    HydraGlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(stringResource(R.string.hydra_profile_settings), style = MaterialTheme.typography.titleMedium)
             TextButton(enabled = !busy, onClick = {
@@ -133,6 +137,8 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
     val conflict = stringResource(R.string.hydra_conflict)
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = { if (!busy) close() },
+        modifier = Modifier.hydraGlass(GlassDialogShape), shape = GlassDialogShape,
+        containerColor = HydraPanel.copy(alpha = .88f),
         title = { Text(stringResource(R.string.hydra_profile_settings)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

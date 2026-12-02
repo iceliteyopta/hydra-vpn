@@ -4,26 +4,31 @@ import android.app.Activity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 val HydraBg = Color(0xff090c14)
+val HydraSidebar = Color(0xff0d111c)
 val HydraPanel = Color(0xff121725)
 val HydraRaised = Color(0xff191f31)
 val HydraBorder = Color(0xff283048)
 val HydraText = Color(0xffe6ecff)
-val HydraMuted = Color(0xff9ba8c6)
+val HydraMuted = Color(0xff808caf)
 val HydraCyan = Color(0xff22d3ee)
 val HydraViolet = Color(0xffa855f7)
+val HydraGood = Color(0xff34d399)
+val HydraWarn = Color(0xfffbbf24)
+val HydraBad = Color(0xfff87171)
 
 private val scheme = darkColorScheme(
-    primary = HydraCyan, onPrimary = HydraBg, primaryContainer = Color(0xff123345), onPrimaryContainer = HydraCyan,
-    secondary = HydraViolet, onSecondary = HydraBg, secondaryContainer = Color(0xff153344), onSecondaryContainer = HydraCyan,
-    tertiary = Color(0xff34d399), background = HydraBg, onBackground = HydraText,
+    primary = HydraCyan, onPrimary = HydraBg, primaryContainer = HydraCyan.copy(alpha = .15f).compositeOver(HydraPanel), onPrimaryContainer = HydraCyan,
+    secondary = HydraViolet, onSecondary = HydraBg, secondaryContainer = HydraCyan.copy(alpha = .17f).compositeOver(HydraSidebar), onSecondaryContainer = HydraCyan,
+    tertiary = HydraGood, onTertiary = HydraBg, background = HydraBg, onBackground = HydraText,
     surface = HydraBg, onSurface = HydraText, surfaceVariant = HydraRaised, onSurfaceVariant = HydraMuted,
-    surfaceContainerLowest = HydraBg, surfaceContainerLow = Color(0xff0d111c), surfaceContainer = HydraPanel,
-    surfaceContainerHigh = HydraRaised, surfaceContainerHighest = Color(0xff20283d),
-    outline = HydraMuted, outlineVariant = HydraBorder, error = Color(0xfff87171),
+    surfaceContainerLowest = HydraBg, surfaceContainerLow = HydraSidebar, surfaceContainer = HydraPanel,
+    surfaceContainerHigh = HydraRaised, surfaceContainerHighest = HydraRaised,
+    surfaceTint = HydraCyan, outline = HydraMuted, outlineVariant = HydraBorder, error = HydraBad, onError = HydraBg,
 )
 
 @Composable

@@ -10,6 +10,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.nekohasekai.sfa.R
+import io.nekohasekai.sfa.compose.theme.GlassDialogShape
+import io.nekohasekai.sfa.compose.theme.HydraPanel
+import io.nekohasekai.sfa.compose.theme.hydraGlass
 import io.nekohasekai.sfa.bg.HydraRelays
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.Settings
@@ -63,7 +66,10 @@ internal fun HydraRelaySettings() {
         var problem by remember { mutableStateOf<String?>(null) }
         val invalid = stringResource(R.string.hydra_relay_invalid)
         val close = { profile = null }
-        AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text(stringResource(R.string.hydra_relay_title)) }, text = {
+        AlertDialog(onDismissRequest = { if (!busy) close() },
+            modifier = Modifier.hydraGlass(GlassDialogShape), shape = GlassDialogShape,
+            containerColor = HydraPanel.copy(alpha = .88f),
+            title = { Text(stringResource(R.string.hydra_relay_title)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice(stringResource(R.string.hydra_relay_tunnel), tag, choices.keys.toList(), enabled = !busy) { tag = it }
                 Text(stringResource(R.string.hydra_relay_hint))

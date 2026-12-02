@@ -27,7 +27,7 @@ index 85b7869..a8ba5e9 100644
      }
  
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 11174c0..a421ecd 100644
+index 11174c0..b46152d 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 @@ -79,6 +79,70 @@ class BoxService(private val service: Service, private val platformInterface: Pl
@@ -191,10 +191,22 @@ index c111d63..e18ed58 100644
          )
      }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt b/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
-index 3999e3f..cb9bc96 100644
+index 3999e3f..b18555c 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/MainActivity.kt
-@@ -235,17 +235,7 @@ class MainActivity :
+@@ -1,5 +1,11 @@
+ package io.nekohasekai.sfa.compose
+ 
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.ui.graphics.RectangleShape
++import io.nekohasekai.sfa.compose.theme.HydraSidebar
++import io.nekohasekai.sfa.compose.theme.HydraText
++import io.nekohasekai.sfa.compose.theme.hydraBackdrop
++import io.nekohasekai.sfa.compose.theme.hydraGlass
+ import android.Manifest
+ import android.annotation.SuppressLint
+ import android.content.ContentResolver
+@@ -235,17 +241,7 @@ class MainActivity :
              connection.reconnect()
              RemoteControlManager.restore()
  
@@ -213,7 +225,7 @@ index 3999e3f..cb9bc96 100644
  
              handleIntent(intent)
  
-@@ -386,6 +376,7 @@ class MainActivity :
+@@ -386,6 +382,7 @@ class MainActivity :
      @OptIn(ExperimentalMaterial3Api::class)
      @Composable
      fun App() {
@@ -221,7 +233,7 @@ index 3999e3f..cb9bc96 100644
          val navController = rememberNavController()
          val navBackStackEntry by navController.currentBackStackEntryAsState()
          val currentDestination = navBackStackEntry?.destination
-@@ -635,55 +626,6 @@ class MainActivity :
+@@ -635,55 +632,6 @@ class MainActivity :
              )
          }
  
@@ -277,8 +289,56 @@ index 3999e3f..cb9bc96 100644
          // Handle update available dialog
          val updateInfo by UpdateState.updateInfo
          val shouldShowUpdateDialog = updateInfo != null &&
+@@ -1240,10 +1188,12 @@ class MainActivity :
+ 
+         CompositionLocalProvider(LocalTopBarController provides topBarController) {
+             if (useNavigationRail) {
+-                Row(modifier = Modifier.fillMaxSize()) {
+-                    Surface(tonalElevation = 1.dp) {
++                Row(modifier = Modifier.fillMaxSize().hydraBackdrop()) {
++                    Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
+                         NavigationRail(
+-                            modifier = Modifier.fillMaxHeight(),
++                            modifier = Modifier.fillMaxHeight().hydraGlass(RectangleShape),
++                            containerColor = HydraSidebar.copy(alpha = .72f),
++                            contentColor = HydraText,
+                         ) {
+                             val hasUpdate by UpdateState.hasUpdate
+                             railScreens.forEach { screen ->
+@@ -1284,6 +1234,8 @@ class MainActivity :
+                     }
+ 
+                     Scaffold(
++                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
++                        contentColor = HydraText,
+                         modifier = Modifier
+                             .weight(1f)
+                             .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)),
+@@ -1298,13 +1250,20 @@ class MainActivity :
+                 }
+             } else {
+                 Scaffold(
+-                    modifier = Modifier.fillMaxSize(),
++                    modifier = Modifier.fillMaxSize().hydraBackdrop(),
++                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
++                    contentColor = HydraText,
+                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                     topBar = topBarContent,
+                     bottomBar = {
+                         if (!isSubScreen) {
+                             val hasUpdate by UpdateState.hasUpdate
+-                            NavigationBar {
++                            NavigationBar(
++                                modifier = Modifier.hydraGlass(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
++                                containerColor = HydraSidebar.copy(alpha = .72f),
++                                contentColor = HydraText,
++                                tonalElevation = 0.dp,
++                            ) {
+                                 bottomNavigationScreens.forEach { screen ->
+                                     NavigationBarItem(
+                                         icon = {
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt
-index 9194b87..fae6dbc 100644
+index 9194b87..0fd1898 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt
 @@ -15,6 +15,11 @@ import java.io.File
@@ -334,11 +394,58 @@ index 9194b87..fae6dbc 100644
              // Check if it's a sing-box remote profile import link
              if (data.startsWith("sing-box://import-remote-profile")) {
                  try {
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt
+index 80d0072..61618d5 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt
+@@ -16,7 +16,7 @@ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Check
+ import androidx.compose.material.icons.filled.UnfoldMore
+ import androidx.compose.material.icons.outlined.Tune
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.DropdownMenu
+ import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -44,7 +44,7 @@ import io.nekohasekai.sfa.R
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ fun ClashModeCard(modes: List<String>, selectedMode: String, onModeSelected: (String) -> Unit, modifier: Modifier = Modifier) {
+-    Card(
++    HydraGlassCard(
+         modifier = modifier.fillMaxWidth(),
+     ) {
+         Column(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ConnectionsCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ConnectionsCard.kt
+index 572338b..4d872df 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ConnectionsCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ConnectionsCard.kt
+@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.Cable
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+@@ -25,7 +25,7 @@ import io.nekohasekai.sfa.R
+ 
+ @Composable
+ fun ConnectionsCard(connectionsIn: String, connectionsOut: String, modifier: Modifier = Modifier) {
+-    Card(
++    HydraGlassCard(
+         modifier = modifier.fillMaxWidth(),
+     ) {
+         Column(
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
-index 78d08d1..75cc158 100644
+index 78d08d1..c4b54af 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
-@@ -3,6 +3,7 @@ package io.nekohasekai.sfa.compose.screen.dashboard
+@@ -1,8 +1,10 @@
+ package io.nekohasekai.sfa.compose.screen.dashboard
+ 
++import io.nekohasekai.sfa.compose.theme.hydraBarColors
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.PaddingValues
@@ -346,11 +453,12 @@ index 78d08d1..75cc158 100644
  import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.fillMaxSize
  import androidx.compose.foundation.layout.fillMaxWidth
-@@ -65,7 +66,12 @@ fun DashboardScreen(
+@@ -65,7 +67,13 @@ fun DashboardScreen(
  
      OverrideTopBar {
          TopAppBar(
 -            title = { Text(stringResource(R.string.title_dashboard)) },
++            colors = hydraBarColors(),
 +            title = {
 +                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 +                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.hydra_logo), null, Modifier.size(32.dp))
@@ -360,7 +468,7 @@ index 78d08d1..75cc158 100644
              actions = {
                  Box {
                      IconButton(onClick = { showOthersMenu = true }) {
-@@ -153,6 +159,7 @@ fun DashboardScreen(
+@@ -153,6 +161,7 @@ fun DashboardScreen(
              verticalArrangement = Arrangement.spacedBy(16.dp),
              contentPadding = PaddingValues(bottom = bottomPadding),
          ) {
@@ -368,19 +476,309 @@ index 78d08d1..75cc158 100644
              // Dynamic dashboard cards
              // Show cards when service is running OR if it's the Profiles card (always available)
              val serviceRunning = uiState.isStatusVisible
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt
+index 817bd97..db1e3b7 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DebugCard.kt
+@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.BugReport
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+@@ -25,7 +25,7 @@ import io.nekohasekai.sfa.R
+ 
+ @Composable
+ fun DebugCard(memory: String, goroutines: String, modifier: Modifier = Modifier) {
+-    Card(
++    HydraGlassCard(
+         modifier = modifier.fillMaxWidth(),
+     ) {
+         Column(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DownloadTrafficCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DownloadTrafficCard.kt
+index 5f86056..e64a7a4 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DownloadTrafficCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DownloadTrafficCard.kt
+@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.Download
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+@@ -25,7 +25,7 @@ import io.nekohasekai.sfa.compose.LineChart
+ 
+ @Composable
+ fun DownloadTrafficCard(downlink: String, downlinkTotal: String, downlinkHistory: List<Float>, modifier: Modifier = Modifier) {
+-    Card(
++    HydraGlassCard(
+         modifier = modifier.fillMaxWidth(),
+     ) {
+         Column(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ProfilesCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ProfilesCard.kt
+index 6ea7082..1e55608 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ProfilesCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ProfilesCard.kt
+@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.CreateNewFolder
+ import androidx.compose.material.icons.outlined.Description
+ import androidx.compose.material.icons.outlined.FileUpload
+ import androidx.compose.material3.AlertDialog
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.DropdownMenu
+ import androidx.compose.material3.DropdownMenuItem
+@@ -215,7 +215,7 @@ fun ProfilesCard(
+ 
+     val selectedProfile = profiles.find { it.id == selectedProfileId }
+ 
+-    Card(
++    HydraGlassCard(
+         modifier = Modifier.fillMaxWidth(),
+     ) {
+         Column(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/SystemProxyCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/SystemProxyCard.kt
+index 479ddb0..a1ac6f9 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/SystemProxyCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/SystemProxyCard.kt
+@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.SettingsEthernet
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Switch
+@@ -24,7 +24,7 @@ import io.nekohasekai.sfa.R
+ 
+ @Composable
+ fun SystemProxyCard(enabled: Boolean, isSwitching: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+-    Card(
++    HydraGlassCard(
+         modifier = modifier.fillMaxWidth(),
+     ) {
+         Row(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/UploadTrafficCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/UploadTrafficCard.kt
+index 23ed1fb..0e002dd 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/UploadTrafficCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/UploadTrafficCard.kt
+@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.Upload
+-import androidx.compose.material3.Card
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+@@ -25,7 +25,7 @@ import io.nekohasekai.sfa.compose.LineChart
+ 
+ @Composable
+ fun UploadTrafficCard(uplink: String, uplinkTotal: String, uplinkHistory: List<Float>, modifier: Modifier = Modifier) {
+-    Card(
++    HydraGlassCard(
+         modifier = modifier.fillMaxWidth(),
+     ) {
+         Column(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/log/LogScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/log/LogScreen.kt
+index 4372266..ea220f3 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/log/LogScreen.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/log/LogScreen.kt
+@@ -1,5 +1,6 @@
+ package io.nekohasekai.sfa.compose.screen.log
+ 
++import io.nekohasekai.sfa.compose.theme.hydraBarColors
+ import android.content.ClipData
+ import android.content.Intent
+ import android.os.Build
+@@ -138,6 +139,7 @@ fun LogScreen(
+ 
+     OverrideTopBar {
+         TopAppBar(
++            colors = hydraBarColors(),
+             title = { Text(resolvedTitle) },
+             navigationIcon = {
+                 if (onBack != null) {
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-index e480f9d..7d296d4 100644
+index e480f9d..5d7ebf8 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-@@ -84,6 +84,8 @@ fun SettingsScreen(navController: NavController) {
+@@ -1,6 +1,6 @@
+ package io.nekohasekai.sfa.compose.screen.settings
+ 
+-import androidx.compose.foundation.background
++import io.nekohasekai.sfa.compose.theme.hydraBarColors
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Spacer
+@@ -23,8 +23,7 @@ import androidx.compose.material.icons.outlined.Settings
+ import androidx.compose.material.icons.outlined.SettingsRemote
+ import androidx.compose.material.icons.outlined.Tune
+ import androidx.compose.material3.Badge
+-import androidx.compose.material3.Card
+-import androidx.compose.material3.CardDefaults
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.ListItem
+@@ -57,6 +56,7 @@ import io.nekohasekai.sfa.utils.HookStatusClient
+ fun SettingsScreen(navController: NavController) {
+     OverrideTopBar {
+         TopAppBar(
++            colors = hydraBarColors(),
+             title = { Text(stringResource(R.string.title_settings)) },
+         )
+     }
+@@ -77,23 +77,20 @@ fun SettingsScreen(navController: NavController) {
+         modifier =
+         Modifier
+             .fillMaxSize()
+-            .background(MaterialTheme.colorScheme.surface)
+             .verticalScroll(rememberScrollState())
+             .padding(
+                 top = scaffoldPadding.calculateTopPadding() + 8.dp,
                  bottom = scaffoldPadding.calculateBottomPadding() + 8.dp,
              ),
      ) {
 +        HydraProfileSettings()
 +
          // General Settings Group
-         Card(
+-        Card(
++        HydraGlassCard(
              modifier =
+             Modifier
+                 .fillMaxWidth()
+                 .padding(horizontal = 16.dp, vertical = 8.dp),
+-            colors =
+-            CardDefaults.cardColors(
+-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-            ),
+         ) {
+             Column {
+                 ListItem(
+@@ -256,15 +253,11 @@ fun SettingsScreen(navController: NavController) {
+             modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+         )
+ 
+-        Card(
++        HydraGlassCard(
+             modifier =
+             Modifier
+                 .fillMaxWidth()
+                 .padding(horizontal = 16.dp),
+-            colors =
+-            CardDefaults.cardColors(
+-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-            ),
+         ) {
+             Column {
+                 ListItem(
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt
+index 8c26139..797d8ca 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/tools/ToolsScreen.kt
+@@ -1,8 +1,8 @@
+ package io.nekohasekai.sfa.compose.screen.tools
+ 
++import io.nekohasekai.sfa.compose.theme.hydraBarColors
+ import android.net.Uri
+ import androidx.compose.foundation.ExperimentalFoundationApi
+-import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.combinedClickable
+ import androidx.compose.foundation.layout.Box
+@@ -25,8 +25,7 @@ import androidx.compose.material.icons.outlined.NetworkCheck
+ import androidx.compose.material.icons.outlined.Route
+ import androidx.compose.material.icons.outlined.SwapHoriz
+ import androidx.compose.material3.Badge
+-import androidx.compose.material3.Card
+-import androidx.compose.material3.CardDefaults
++import io.nekohasekai.sfa.compose.theme.HydraGlassCard
+ import androidx.compose.material3.DropdownMenu
+ import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -79,6 +78,7 @@ fun ToolsScreen(
+ 
+     OverrideTopBar {
+         TopAppBar(
++            colors = hydraBarColors(),
+             title = { Text(stringResource(R.string.title_tools)) },
+             actions = {
+                 if (remoteServers.isNotEmpty()) {
+@@ -121,7 +121,6 @@ fun ToolsScreen(
+     Column(
+         modifier = Modifier
+             .fillMaxSize()
+-            .background(MaterialTheme.colorScheme.surface)
+             .verticalScroll(rememberScrollState())
+             .padding(scaffoldPadding)
+             .padding(top = 8.dp, bottom = if (showStatusBar) STATUS_BAR_CONTENT_PADDING else 8.dp),
+@@ -138,13 +137,10 @@ fun ToolsScreen(
+                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+             )
+ 
+-            Card(
++            HydraGlassCard(
+                 modifier = Modifier
+                     .fillMaxWidth()
+                     .padding(horizontal = 16.dp),
+-                colors = CardDefaults.cardColors(
+-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                ),
+             ) {
+                 val endpoints = tailscaleEndpoints
+                 endpoints.forEachIndexed { index, endpoint ->
+@@ -317,13 +313,10 @@ fun ToolsScreen(
+                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+             )
+ 
+-            Card(
++            HydraGlassCard(
+                 modifier = Modifier
+                     .fillMaxWidth()
+                     .padding(horizontal = 16.dp),
+-                colors = CardDefaults.cardColors(
+-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                ),
+             ) {
+                 val servers = usbIPState.servers
+                 servers.forEachIndexed { index, server ->
+@@ -369,13 +362,10 @@ fun ToolsScreen(
+             modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+         )
+ 
+-        Card(
++        HydraGlassCard(
+             modifier = Modifier
+                 .fillMaxWidth()
+                 .padding(horizontal = 16.dp),
+-            colors = CardDefaults.cardColors(
+-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-            ),
+         ) {
+             ListItem(
+                 headlineContent = {
+@@ -427,13 +417,10 @@ fun ToolsScreen(
+                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+             )
+ 
+-            Card(
++            HydraGlassCard(
+                 modifier = Modifier
+                     .fillMaxWidth()
+                     .padding(horizontal = 16.dp),
+-                colors = CardDefaults.cardColors(
+-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                ),
+             ) {
+                 val debugRowCount = 3
+                 ListItem(
 diff --git a/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml b/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
 index c78bee3..3f2e87c 100644
 --- a/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml

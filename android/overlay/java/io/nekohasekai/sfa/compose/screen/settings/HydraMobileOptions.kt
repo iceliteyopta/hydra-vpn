@@ -8,9 +8,13 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.nekohasekai.sfa.R
+import io.nekohasekai.sfa.compose.theme.GlassDialogShape
+import io.nekohasekai.sfa.compose.theme.HydraPanel
+import io.nekohasekai.sfa.compose.theme.hydraGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,6 +43,9 @@ fun HydraReleaseCheck(manual: Boolean = false, finished: () -> Unit = {}) {
         val copyLink = status == R.string.hydra_no_download_handler
         AlertDialog(
             onDismissRequest = close,
+            modifier = Modifier.hydraGlass(GlassDialogShape),
+            shape = GlassDialogShape,
+            containerColor = HydraPanel.copy(alpha = .88f),
             text = { Text(stringResource(status)) },
             confirmButton = {
                 TextButton(onClick = {
