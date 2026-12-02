@@ -43,6 +43,20 @@ apk=$(find mobile/app/build/outputs/apk/other/release -name '*universal*.apk' -p
 aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
 "$(dirname "$aapt")/apksigner" verify --verbose --print-certs "$apk"
 "$aapt" dump badging "$apk" > labels.txt
+python3 - "$apk" <<'PY'
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as apk:
+    files = set(apk.namelist())
+    abis = {name.split("/")[1] for name in files if name.startswith("lib/") and name.endswith(".so")}
+    if abis != {"arm64-v8a", "x86_64"}:
+        raise SystemExit(f"Unexpected APK architectures: {sorted(abis)}")
+    for abi in abis:
+        for library in ("libbox.so", "libhydra_import.so"):
+            if f"lib/{abi}/{library}" not in files:
+                raise SystemExit(f"Missing {library} for {abi}")
+PY
 grep -Fq "package: name='io.github.iceliteyopta.hydra.vpn' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" labels.txt
 grep -q "^application-label:'Hydra'$" labels.txt
 if grep '^application-label-' labels.txt | grep -v ":'Hydra'$"; then
