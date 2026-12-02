@@ -658,7 +658,14 @@ if picker.get("text") != fixture.name:
 tap(picker)
 wait_for(lambda n: n.get("package") == PACKAGE and n.get("text", "").startswith("Multitunnel"))
 tap(label("Settings"))
-tap(scroll_to("Hysteria2 relay"))
+scroll_to("Routing")
+scroll_to("Hysteria2 relay")
+# Returning from the About footer restores the Settings scroll offset. A clipped
+# label may sit underneath the app bar, so activate its actual accessibility action.
+relay_label = base64.urlsafe_b64encode(b"Hysteria2 relay").decode()
+clicked = adb("shell", "am", "instrument", "-w", "-r", "-e", "action", "click", "-e", "value", relay_label,
+              "io.github.iceliteyopta.hydra.test/.HydraTextInput")
+assert "INSTRUMENTATION_CODE: -1" in clicked, clicked
 label("Tunnel in this profile")
 label("Media")
 fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
