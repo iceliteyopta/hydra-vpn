@@ -193,13 +193,23 @@ def wait_underlay(transport, removed=None):
 
 def vpn_identity(snapshot):
     net_id, tun_name, _, _ = snapshot
-    interfaces = adb("shell", "ip", "-o", "link", "show", "dev", tun_name)
-    ifindex = re.match(r"\s*(\d+):", interfaces)
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", tun_name):
+        raise RuntimeError(f"Unexpected tunnel interface name {tun_name!r}")
+    path = f"/sys/class/net/{tun_name}/ifindex"
+    # The API 35 shell cannot query netlink. On userdebug images read sysfs as
+    # root only when needed. All HTTP and ongoing TCP traffic stays on the shell UID.
+    for reader in (["cat"], ["su", "0", "cat"]):
+        read = subprocess.run(["adb", "shell", *reader, path], capture_output=True, text=True)
+        ifindex = read.stdout.strip()
+        if read.returncode == 0 and ifindex.isdecimal() and int(ifindex) > 0:
+            break
+    else:
+        raise RuntimeError(f"Could not read TUN ifindex for {tun_name}: {read.stderr}")
     services = adb("shell", "dumpsys", "activity", "services", PACKAGE)
     service = re.search(r"\*\s+ServiceRecord\{(\w+)\s+u\d+\s+\S*\.bg\.VPNService\b", services)
-    if not ifindex or not service:
-        raise RuntimeError(f"Missing active TUN or Hydra VPNService: {interfaces}\n{services}")
-    return net_id, ifindex[1], service[1]
+    if not service:
+        raise RuntimeError(f"Missing active Hydra VPNService: {services}")
+    return net_id, ifindex, service[1]
 
 
 def check_network_handover():
