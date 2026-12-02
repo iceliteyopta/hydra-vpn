@@ -3,7 +3,7 @@ import io.nekohasekai.sfa.bg.HydraVerifiedApps
 
 // Model the entry cursor used by Android ArrayMap, which the JVM SDK stub cannot execute.
 private fun cursorMap(source: Map<String, Int>): Map<String, Int> = object : AbstractMap<String, Int>() {
-    override val entries = object : AbstractSet<Map.Entry<String, Int>>() {
+    override val entries: Set<Map.Entry<String, Int>> = object : AbstractSet<Map.Entry<String, Int>>() {
         override val size = source.size
         override fun iterator(): Iterator<Map.Entry<String, Int>> {
             val rows = source.entries.iterator()
