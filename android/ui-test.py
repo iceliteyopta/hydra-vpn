@@ -66,17 +66,24 @@ def label(name):
 
 
 def scroll_to(text):
-    for _ in range(12):
-        visible = nodes()
-        node = next((n for n in visible if n.get("text") == text and n.get("package") == PACKAGE), None)
-        if node is not None:
-            return node.attrib
-        area = next((n for n in visible if n.get("scrollable") == "true" and n.get("package") == PACKAGE), None)
-        if area is None:
-            break
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", area.get("bounds")))
-        x = (x1 + x2) // 2
-        adb("shell", "input", "swipe", str(x), str(y2 - 20), str(x), str(y1 + 20), "380")
+    for downward in (True, False):
+        previous = None
+        for _ in range(12):
+            visible = [n for n in nodes() if n.get("package") == PACKAGE]
+            node = next((n for n in visible if n.get("text") == text), None)
+            if node is not None:
+                return node.attrib
+            area = next((n for n in visible if n.get("scrollable") == "true"), None)
+            view = [(n.get("text"), n.get("bounds")) for n in visible if n.get("text")]
+            if area is None or view == previous:
+                break
+            previous = view
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", area.get("bounds")))
+            x = (x1 + x2) // 2
+            margin = max(20, (y2 - y1) // 6)
+            top, bottom = y1 + margin, y2 - margin
+            start, end = (bottom, top) if downward else (top, bottom)
+            adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "380")
     return label(text)
 
 
@@ -166,7 +173,9 @@ def set_routing_mode(current, target, choices=(), saved_count=None):
         tap(scroll_to("Choose apps"))
         set_field("Hydra route")
         for app, override in choices:
-            tap(label(app))
+            row = wait_for(lambda n: n.get("package") == PACKAGE and
+                           (app in n.get("text", "") or app in n.get("content-desc", "")))
+            tap(row)
             if override:
                 tap(label(override))
         tap(label("Done"))
@@ -203,7 +212,7 @@ def check_smart_routing():
         tap(label("Settings"))
         tap(scroll_to("Smart routing"))
         label(selective)
-        label("Selected apps: 1")
+        scroll_to("Selected apps: 1")
         tap(label("Cancel"))
         tap(label("Dashboard"))
         check_package_routes(selected_probes)
