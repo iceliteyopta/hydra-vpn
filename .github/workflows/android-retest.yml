@@ -1,5 +1,6 @@
 name: Test packaged Hydra on Android
 on:
+  workflow_dispatch:
   push:
     branches: [rust-android-port]
     paths:
@@ -18,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref_name == 'main' && 'rust-android-port' || github.sha }}
           fetch-depth: 0
       - name: Wait for the APK built from this app revision
         id: artifact
