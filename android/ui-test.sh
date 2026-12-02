@@ -16,8 +16,8 @@ sudo iptables -t nat -I OUTPUT -o lo -p udp --dport 8444 -j REDIRECT --to-ports 
 vpn_pid=$!
 trap 'kill "$vpn_pid" "$http_pid" 2>/dev/null || true' EXIT
 adb shell settings put secure show_first_crash_dialog 0
-curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2501/Hydra-Mobile.apk -o previous.apk
-echo '32b157dc48c551a86491cb9cb80a271ca1858b2a674faa73cd6bd76498954be1  previous.apk' | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2502/Hydra-Mobile.apk -o previous.apk
+echo '8a510c30ec0632c4e788fb771bea807382b7b82bb58c78903639fc92a80bfaae  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then

@@ -81,7 +81,7 @@ index 11174c0..a421ecd 100644
 +            }
 +        }, localOnly = true)
 +    private fun watchTunnels(runtime: HydraRelays.Runtime) {
-+        val config = org.json.JSONObject(runtime.content)
++        val config = try { org.json.JSONObject(runtime.content) } catch (_: org.json.JSONException) { org.json.JSONObject() }
 +        val tags = mutableSetOf<String>()
 +        for (key in listOf("outbounds", "endpoints")) {
 +            val array = config.optJSONArray(key) ?: continue
@@ -286,9 +286,9 @@ index 9194b87..fae6dbc 100644
  
  class ProfileImportHandler(private val context: Context) {
 +    private fun isHydraLink(link: String) =
-+        link.startsWith("hy2://") || link.startsWith("hysteria2://")
++        HydraImporter.isShareLink(link)
 +
-+    private fun hydraConfig(link: String) = HydraImporter.parse(link)
++    private fun hydraConfig(link: String) = HydraImporter.parse(link.trim())
 +
      sealed class ImportResult {
          data class Success(val profile: Profile) : ImportResult()
@@ -298,7 +298,7 @@ index 9194b87..fae6dbc 100644
  
              // Try to detect if it's a JSON configuration file
 -            val dataString = String(data)
-+            val text = String(data).trim()
++            val text = data.toString(Charsets.UTF_8).removePrefix("\uFEFF").trim()
 +            val dataString = if (isHydraLink(text)) hydraConfig(text) else text
              if (isJsonConfiguration(dataString)) {
                  // It's a JSON configuration, import it directly as a local profile
@@ -308,7 +308,7 @@ index 9194b87..fae6dbc 100644
  
              val filename = getFileNameFromUri(uri)
 -            val dataString = String(data)
-+            val text = String(data).trim()
++            val text = data.toString(Charsets.UTF_8).removePrefix("\uFEFF").trim()
 +            val dataString = if (isHydraLink(text)) hydraConfig(text) else text
  
              if (isJsonConfiguration(dataString)) {
@@ -319,7 +319,7 @@ index 9194b87..fae6dbc 100644
          try {
 +            if (isHydraLink(data)) {
 +                hydraConfig(data)
-+                return@withContext QRCodeParseResult.LocalProfile(Uri.parse(data).fragment ?: "Hysteria2")
++                return@withContext QRCodeParseResult.LocalProfile(Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2")
 +            }
              // Check if it's a sing-box remote profile import link
              if (data.startsWith("sing-box://import-remote-profile")) {
@@ -329,7 +329,7 @@ index 9194b87..fae6dbc 100644
      suspend fun importFromQRCode(data: String): ImportResult = withContext(Dispatchers.IO) {
          try {
 +            if (isHydraLink(data)) {
-+                return@withContext importJsonConfiguration(hydraConfig(data), Uri.parse(data).fragment ?: "Hysteria2")
++                return@withContext importJsonConfiguration(hydraConfig(data), Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2")
 +            }
              // Check if it's a sing-box remote profile import link
              if (data.startsWith("sing-box://import-remote-profile")) {

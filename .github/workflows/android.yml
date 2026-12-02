@@ -31,8 +31,26 @@ jobs:
         with:
           go-version: 1.26.10
           cache: false
+      - run: cargo test --locked --manifest-path rust/Cargo.toml
       - name: Install Android build packages
         run: JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.0.13004108" "platforms;android-37.1"
+      - name: Test release selection and routing options
+        run: |
+          cd "$RUNNER_TEMP"
+          apt-get download libandroid-json-java || { sudo apt-get update -qq && apt-get download libandroid-json-java; }
+          dpkg-deb -x libandroid-json-java_*.deb android-json
+          jar="$RUNNER_TEMP/android-json/usr/share/java/com.android.json.jar"
+          cd "$GITHUB_WORKSPACE"
+          javac -cp "$jar" -d "$RUNNER_TEMP/classes" \
+            android/overlay/java/io/nekohasekai/sfa/compose/screen/settings/HydraReleases.java \
+            android/tests/HydraReleasesTest.java
+          java -cp "$jar:$RUNNER_TEMP/classes" io.nekohasekai.sfa.compose.screen.settings.HydraReleasesTest
+          android_jar="$ANDROID_HOME/platforms/android-37.1/android.jar"
+          kotlinc -cp "$jar:$android_jar" \
+            android/overlay/java/io/nekohasekai/sfa/bg/HydraRelays.kt \
+            android/overlay/java/io/nekohasekai/sfa/compose/screen/settings/HydraRuleSetRoute.kt \
+            android/tests/HydraRoutingTest.kt -include-runtime -d "$RUNNER_TEMP/routing-checks.jar"
+          java -cp "$jar:$android_jar:$RUNNER_TEMP/routing-checks.jar" HydraRoutingTestKt
       - run: bash android/build.sh
         env:
           HYDRA_ANDROID_KEYSTORE: ${{ secrets.HYDRA_ANDROID_KEYSTORE }}
@@ -74,3 +92,28 @@ jobs:
             hydra-android-settings.png
             test-server.log
             fixture.log
+  release:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release android]')
+    needs: android-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hydra-Mobile
+          path: input
+      - name: Publish the tested APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source android/version.properties
+          files=(input/*.apk)
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" Hydra-Mobile.apk
+          git show -s --format=%b HEAD > release-notes.txt
+          gh release create "android-$VERSION_CODE" Hydra-Mobile.apk \
+            --target "$GITHUB_SHA" --latest=false --title "Hydra Android $VERSION_NAME" --notes-file release-notes.txt

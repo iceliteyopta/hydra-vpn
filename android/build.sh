@@ -20,13 +20,15 @@ cargo build --manifest-path rust/Cargo.toml --locked --release --target aarch64-
 install -Dm755 rust/target/aarch64-linux-android/release/libhydra_routing.so mobile/app/src/main/jniLibs/arm64-v8a/libhydra_import.so
 (cd engine && make lib_install && go run ./cmd/internal/build_libbox -target android -platform android/arm64,android/amd64)
 install -Dm644 engine/libbox.aar mobile/app/libs/libbox.aar
-sed -i 's/^VERSION_CODE=.*/VERSION_CODE=2502/; s/^VERSION_NAME=.*/VERSION_NAME=2.5.2/' mobile/version.properties
+source android/version.properties
+sed -i "s/^VERSION_CODE=.*/VERSION_CODE=$VERSION_CODE/; s/^VERSION_NAME=.*/VERSION_NAME=$VERSION_NAME/" mobile/version.properties
 (cd mobile && ./gradlew :app:assembleOtherRelease)
 
 apk=$(find mobile/app/build/outputs/apk/other/release -name '*universal*.apk' -print -quit)
 aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
 "$(dirname "$aapt")/apksigner" verify --verbose --print-certs "$apk"
 "$aapt" dump badging "$apk" > labels.txt
+grep -Fq "package: name='io.github.iceliteyopta.hydra.vpn' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" labels.txt
 grep -q "^application-label:'Hydra'$" labels.txt
 if grep '^application-label-' labels.txt | grep -v ":'Hydra'$"; then
     echo "Unexpected localized launcher label" >&2

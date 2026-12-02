@@ -185,7 +185,7 @@ mod android {
     };
 
     #[no_mangle]
-    pub extern "system" fn Java_io_nekohasekai_sfa_compose_screen_configuration_HydraImporter_parse(
+    pub extern "system" fn Java_io_nekohasekai_sfa_compose_screen_configuration_HydraNativeImporter_parse(
         mut env: JNIEnv,
         _class: JClass,
         input: JString,

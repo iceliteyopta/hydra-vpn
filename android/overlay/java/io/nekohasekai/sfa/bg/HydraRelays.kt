@@ -2,6 +2,7 @@ package io.nekohasekai.sfa.bg
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.net.URI
 
@@ -13,8 +14,17 @@ internal object HydraRelays {
     private fun key(id: Long, tag: String) = "$id/$tag"
 
     fun read(context: Context, id: Long, tag: String): Relay? {
-        val json = prefs(context).getString(key(id, tag), null)?.let(::JSONObject) ?: return null
-        return Relay(json.getString("host"), json.optInt("port").takeIf { it > 0 }, json.optBoolean("wifi"))
+        val saved = prefs(context).getString(key(id, tag), null) ?: return null
+        return try {
+            val json = JSONObject(saved)
+            val host = host(json.getString("host")) ?: return null
+            val port = if (json.isNull("port")) null else {
+                json.getInt("port").takeIf { it in 1..65535 } ?: return null
+            }
+            Relay(host, port, json.has("wifi") && json.getBoolean("wifi"))
+        } catch (_: JSONException) {
+            null
+        }
     }
 
     fun save(context: Context, id: Long, tag: String, relay: Relay?) {
@@ -45,9 +55,20 @@ internal object HydraRelays {
             !tunnel.optBoolean("tcp_fast_open") &&
             listOf("bind_interface", "inet4_bind_address", "inet6_bind_address").none(tunnel::has)
 
-    fun prepare(context: Context, id: Long, original: String): Runtime {
-        val config = JSONObject(original)
+    fun prepare(context: Context, id: Long, original: String): Runtime =
+        prepare(original, context.getSharedPreferences("hydra", 0).getBoolean("recover", true)) { tag ->
+            read(context, id, tag)
+        }
+
+    fun prepare(original: String, recover: Boolean, relayFor: (String) -> Relay?): Runtime {
         val owners = mutableMapOf<String, String>()
+        if (!recover) return Runtime(original, owners)
+        val config = try {
+            JSONObject(original)
+        } catch (_: JSONException) {
+            // Let the engine parse profiles using syntax beyond Android's JSON reader.
+            return Runtime(original, owners)
+        }
         val occupied = mutableSetOf<String>()
         for (field in listOf("outbounds", "endpoints")) {
             val array = config.optJSONArray(field) ?: continue
@@ -62,10 +83,8 @@ internal object HydraRelays {
         val outbounds = config.optJSONArray("outbounds") ?: return Runtime(original, owners)
         for (direct in tunnels(config)) {
             val tag = direct.getString("tag")
-            val relay = read(context, id, tag) ?: continue
-            owners[tag] = tag
-            if (!context.getSharedPreferences("hydra", 0).getBoolean("recover", true) ||
-                (relay.wifiOnly && !canBindWifi(config, direct))) continue
+            val relay = relayFor(tag) ?: continue
+            if (relay.wifiOnly && !canBindWifi(config, direct)) continue
             val via = JSONObject(direct.toString())
             val primaryTag = reserve("$tag · primary")
             val relayTag = reserve("$tag · relay")
@@ -87,6 +106,7 @@ internal object HydraRelays {
             val index = (0 until outbounds.length()).first { outbounds.optJSONObject(it) === direct }
             outbounds.put(index, group)
             outbounds.put(direct.put("tag", primaryTag)).put(via)
+            owners[tag] = tag
             owners[primaryTag] = tag
             owners[relayTag] = tag
         }

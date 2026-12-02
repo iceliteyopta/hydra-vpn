@@ -21,38 +21,51 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.nekohasekai.sfa.R
+import io.nekohasekai.sfa.compose.screen.configuration.HydraImporter
 import io.nekohasekai.sfa.compose.screen.configuration.ProfileImportHandler
 import io.nekohasekai.sfa.constant.Status
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable
-fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
-    val context = LocalContext.current
-    val importer = remember(context) { ProfileImportHandler(context) }
-    val scope = rememberCoroutineScope()
-    var link by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
+// Keep the credential-bearing draft in memory across rotation and dashboard scrolling.
+internal class HydraImportViewModel : ViewModel() {
+    var link by mutableStateOf("")
+    var editing by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+
     fun submit(load: suspend () -> ProfileImportHandler.ImportResult) {
+        if (busy) return
         busy = true
         problem = null
-        scope.launch {
+        viewModelScope.launch {
             try {
                 when (val result = load()) {
                     is ProfileImportHandler.ImportResult.Error -> problem = result.message
                     is ProfileImportHandler.ImportResult.Success -> { editing = false; link = "" }
                 }
-            } finally { busy = false }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { problem = e.localizedMessage ?: e.toString() }
+            finally { busy = false }
         }
     }
+}
+
+@Composable
+fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val importer = remember(context) { ProfileImportHandler(context) }
+    val entry = viewModel<HydraImportViewModel>()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) submit { importer.importFromUri(uri) }
+        if (uri != null) entry.submit { importer.importFromUri(uri) }
     }
     val idle = state.serviceStatus == Status.Stopped
     val active = state.serviceStatus == Status.Started
@@ -61,7 +74,7 @@ fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val canToggle = state.selectedProfileId >= 0 && (idle || active) && !busy
+        val canToggle = active || (idle && state.selectedProfileName != null && !entry.busy)
         val ring = Brush.linearGradient(listOf(HydraCyan, HydraViolet))
         Box(
             modifier = Modifier.size(164.dp).clip(CircleShape)
@@ -94,23 +107,30 @@ fun HydraHome(state: DashboardUiState, toggle: () -> Unit) {
             fontWeight = FontWeight.Bold)
         Text(state.selectedProfileName ?: stringResource(R.string.hydra_empty), color = HydraMuted)
         if (idle) {
-            if (editing) {
-                OutlinedTextField(value = link, onValueChange = { link = it }, singleLine = true,
+            if (entry.editing) {
+                OutlinedTextField(value = entry.link, onValueChange = { entry.link = it }, enabled = !entry.busy, singleLine = true,
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(4.dp)),
                     label = { Text("hy2://") }, visualTransformation = PasswordVisualTransformation())
-                Button(onClick = { submit { importer.importFromQRCode(link.trim()) } },
-                    enabled = !busy && (link.trim().startsWith("hy2://") || link.trim().startsWith("hysteria2://"))) {
+                Button(onClick = {
+                    val link = entry.link.trim()
+                    entry.submit { importer.importFromQRCode(link) }
+                }, enabled = !entry.busy && HydraImporter.isShareLink(entry.link)) {
                     Text(stringResource(R.string.hydra_add))
                 }
+                TextButton(enabled = !entry.busy, onClick = {
+                    entry.link = ""
+                    entry.problem = null
+                    entry.editing = false
+                }) { Text(stringResource(android.R.string.cancel)) }
             } else {
-                Button(onClick = { editing = true; problem = null }, enabled = !busy) {
+                Button(onClick = { entry.editing = true; entry.problem = null }, enabled = !entry.busy) {
                     Text(stringResource(R.string.hydra_link))
                 }
             }
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
+            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !entry.busy) {
                 Text(stringResource(R.string.hydra_file), color = HydraCyan)
             }
         }
-        problem?.let { Text(it, color = Color(0xffffb4ab)) }
+        entry.problem?.let { Text(it, color = Color(0xffffb4ab)) }
     }
 }

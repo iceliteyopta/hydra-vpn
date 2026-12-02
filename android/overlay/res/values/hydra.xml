@@ -1,4 +1,6 @@
 <resources>
+    <string name="hydra_no_download_handler">Could not open the APK link. You can copy it and open it in a browser.</string>
+    <string name="hydra_copy_download_link">Copy link</string>
     <string name="hydra_relay_title">Hysteria2 relay</string>
     <string name="hydra_relay_tunnel">Tunnel in this profile</string>
     <string name="hydra_relay_hint">Enter your UDP relay to enable automatic path checks with auto-reconnect. Clear the address to remove it.</string>
@@ -32,6 +34,7 @@
     <string name="hydra_add_tunnel">Add tunnel</string>
     <string name="hydra_rules_via">Download rule sets through</string>
     <string name="hydra_add_rule">Add routing rule</string>
+    <string name="hydra_reject">Block matching connections</string>
     <string name="hydra_match">Match by</string>
     <string name="hydra_find_app">Find an app</string>
     <string name="hydra_dns_servers">Edit DNS servers</string>

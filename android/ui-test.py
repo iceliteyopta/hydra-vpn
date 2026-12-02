@@ -52,28 +52,41 @@ def label(name):
     return wait_for(lambda n: n.get("text") == name and n.get("package") == PACKAGE)
 
 
+def import_link(uri):
+    tap(label("Enter Hysteria2 link"))
+    tap(wait_for(lambda n: n.get("class") == "android.widget.EditText"))
+    # Android's synthetic bulk text events can overrun a cold Compose password field.
+    # Wait for the field to reflect the complete URI before saving the profile.
+    for attempt in range(3):
+        if attempt:
+            adb("shell", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A")
+            adb("shell", "input keyevent KEYCODE_DEL")
+        adb("shell", " && ".join("input text '" + char + "' && sleep 0.12" for char in uri))
+        if any(n.get("class") == "android.widget.EditText" and len(n.get("text", "")) == len(uri) for n in nodes()):
+            break
+    else:
+        raise RuntimeError("Android did not enter the complete test profile URI")
+    adb("shell", "input keyevent KEYCODE_BACK")
+    tap(label("Save profile"))
+
+
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
 label("Hydra")
-tap(label("Enter Hysteria2 link"))
-tap(wait_for(lambda n: n.get("class") == "android.widget.EditText"))
-uri = "hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest"
-# Android's synthetic bulk text events can overrun a cold Compose password field.
-# Wait for the field to reflect the complete URI before saving the profile.
-for attempt in range(3):
-    if attempt:
-        adb("shell", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A")
-        adb("shell", "input keyevent KEYCODE_DEL")
-    adb("shell", " && ".join("input text '" + char + "' && sleep 0.12" for char in uri))
-    if any(n.get("class") == "android.widget.EditText" and len(n.get("text", "")) == len(uri) for n in nodes()):
-        break
-else:
-    raise RuntimeError("Android did not enter the complete test profile URI")
-adb("shell", "input keyevent KEYCODE_BACK")
-tap(label("Save profile"))
+import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
 label("HydraTest")
 # Update in place with a real saved profile. Android verifies the signing lineage.
 apk, = Path("input").glob("*.apk")
+version = dict(line.split("=", 1) for line in Path("android/version.properties").read_text().splitlines())
+
+
+def installed_code():
+    info = adb("shell", "dumpsys", "package", PACKAGE)
+    return int(re.search(r"\bversionCode=(\d+)", info).group(1))
+
+
+before = installed_code()
 adb("install", "-r", "-g", str(apk))
+assert before < installed_code() == int(version["VERSION_CODE"]), "APK did not upgrade the installed version"
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
 label("HydraTest")
 tap(label("Connect"))
@@ -88,6 +101,10 @@ if "hydra-vpn-test-ok" not in reply:
     raise RuntimeError("VPN did not return the HTTP fixture")
 tap(label("Disconnect"))
 label("Disconnected")
+
+# Exercise the candidate’s own Kotlin and native importer after proving the saved profile works.
+import_link("HY2://hydratest@10.0.2.2:8443?insecure=1#HydraNew")
+label("HydraNew")
 
 tap(label("Settings"))
 tap(label("Edit active profile"))
@@ -198,7 +215,7 @@ multi = {"inbounds": [{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/3
          "outbounds": [tunnel("Media", 8443), tunnel("Side", 8445)],
          "route": {"auto_detect_interface": True, "rules": [{"port": 8001, "outbound": "Side"}], "final": "Media"}}
 fixture = Path("Multitunnel.json")
-fixture.write_text(json.dumps(multi))
+fixture.write_text(json.dumps(multi), encoding="utf-8-sig")
 adb("push", str(fixture), "/sdcard/Download/" + fixture.name)
 adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
     "-d", "file:///sdcard/Download/" + fixture.name)

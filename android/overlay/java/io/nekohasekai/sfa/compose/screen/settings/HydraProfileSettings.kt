@@ -17,6 +17,7 @@ import io.nekohasekai.sfa.R
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.database.TypedProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,15 +36,22 @@ private fun tags(array: JSONArray?): List<String> =
     }
 
 @Composable
-internal fun Choice(label: String, value: String, options: List<String>, select: (String) -> Unit) {
+internal fun <T> Choice(
+    label: String,
+    value: T,
+    options: List<T>,
+    enabled: Boolean = true,
+    display: (T) -> String = { it.toString() },
+    select: (T) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium)
         Box {
-            TextButton(onClick = { expanded = true }) { Text(value.ifBlank { "—" }) }
+            TextButton(enabled = enabled, onClick = { expanded = true }) { Text(display(value).ifBlank { "—" }) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.distinct().forEach { item ->
-                    DropdownMenuItem(text = { Text(item.ifBlank { "—" }) },
+                    DropdownMenuItem(text = { Text(display(item).ifBlank { "—" }) },
                         onClick = { select(item); expanded = false })
                 }
             }
@@ -75,7 +83,9 @@ fun HydraProfileSettings() {
                             JSONObject(source)
                             EditableProfile(p.id, file, source)
                         }
-                    } catch (e: Exception) { problem = e.localizedMessage } finally { busy = false }
+                        problem = null
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { problem = e.localizedMessage } finally { busy = false }
                 }
             }) { Text(stringResource(R.string.hydra_edit_profile)) }
             TextButton(onClick = {
@@ -100,7 +110,7 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
         .firstOrNull { it.optString("type") == "tun" }
     var outbounds by remember { mutableStateOf((source.optJSONArray("outbounds") ?: JSONArray()).toString()) }
     val outArray = JSONArray(outbounds)
-    val tunnels = (0 until outArray.length()).map { outArray.getJSONObject(it) }
+    val tunnels = (0 until outArray.length()).mapNotNull(outArray::optJSONObject)
         .filter { it.optString("type") !in setOf("direct", "block", "dns", "selector", "urltest") }
         .map { it.optString("tag") }.filter { it.isNotBlank() } + tags(source.optJSONArray("endpoints"))
     val existingTags = tags(outArray) + tags(source.optJSONArray("endpoints"))
@@ -137,7 +147,7 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
                             val base = android.net.Uri.parse(link.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2"
                             var name = base
                             var suffix = 2
-                            while (name in destinations || name == "block") name = "$base " + suffix++
+                            while (name in destinations) name = "$base " + suffix++
                             tunnel.put("tag", name)
                             outbounds = JSONArray(outbounds).put(tunnel).toString()
                             newTunnel = false
@@ -173,33 +183,38 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
                 try {
                     withContext(Dispatchers.IO) {
                         val updated = JSONObject(profile.content)
-                        val r = updated.section("route")
-                        if (final.isBlank()) r.remove("final") else r.put("final", final)
+                        if (final != route?.optString("final").orEmpty()) {
+                            if (final.isBlank()) updated.optJSONObject("route")?.remove("final")
+                            else updated.section("route").put("final", final)
+                        }
                         val entries = JSONArray(rules)
-                        r.put("rules", entries)
+                        if (entries.toString() != (route?.optJSONArray("rules") ?: JSONArray()).toString()) {
+                            updated.section("route").put("rules", entries)
+                        }
                         val outs = JSONArray(outbounds)
                         if ("direct" !in existingTags && (final == "direct" || setVia == "direct" ||
                             (0 until entries.length()).any { entries.optJSONObject(it)?.optString("outbound") == "direct" })) {
                             outs.put(JSONObject().put("type", "direct").put("tag", "direct"))
                         }
-                        updated.put("outbounds", outs)
-                        if (setVia.isNotBlank()) {
-                            val sets = r.optJSONArray("rule_set")
-                            for (i in 0 until (sets?.length() ?: 0)) {
-                                val set = sets?.optJSONObject(i)
-                                if (set?.optString("type") == "remote") set.put("download_detour", setVia)
-                            }
+                        if (outs.toString() != (source.optJSONArray("outbounds") ?: JSONArray()).toString()) {
+                            updated.put("outbounds", outs)
                         }
+                        if (setVia.isNotBlank()) setRuleSetRoute(updated, setVia, outs)
                         if (dnsServers != (dns?.optJSONArray("servers") ?: JSONArray()).toString(2))
                             updated.section("dns").put("servers", JSONArray(dnsServers))
-                        if (resolver.isNotBlank()) updated.section("dns").put("final",resolver)
-                        else updated.optJSONObject("dns")?.remove("final")
-                        updated.section("log").put("level",level)
-                        val inbounds = updated.optJSONArray("inbounds")
-                        for (i in 0 until (inbounds?.length() ?: 0)) {
-                            val item = inbounds?.optJSONObject(i)
-                            if (item?.optString("type") == "tun") { item.put("strict_route",strict); break }
+                        if (resolver != dns?.optString("final").orEmpty()) {
+                            if (resolver.isBlank()) updated.optJSONObject("dns")?.remove("final")
+                            else updated.section("dns").put("final", resolver)
                         }
+                        if (level != (source.optJSONObject("log")?.optString("level", "info") ?: "info")) {
+                            updated.section("log").put("level", level)
+                        }
+                        if (tun != null && strict != tun.optBoolean("strict_route")) {
+                            val inbounds = updated.getJSONArray("inbounds")
+                            (0 until inbounds.length()).mapNotNull(inbounds::optJSONObject)
+                                .first { it.optString("type") == "tun" }.put("strict_route", strict)
+                        }
+                        if (updated.toString() == source.toString()) return@withContext
                         val text = updated.toString(2)
                         Libbox.checkConfig(text)
                         check(Settings.selectedProfile == profile.id && profile.file.readText() == profile.content) { conflict }
@@ -209,7 +224,8 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
                         catch (e: Exception) { atomic.failWrite(stream); throw e }
                     }
                     close()
-                } catch (e: Exception) { error = e.localizedMessage } finally { busy = false }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { error = e.localizedMessage } finally { busy = false }
             }
         }) { Text(stringResource(R.string.hydra_save)) } },
         dismissButton = { TextButton(enabled = !busy, onClick = close) { Text(stringResource(android.R.string.cancel)) } },
@@ -222,7 +238,7 @@ private fun RuleComposer(destinations: List<String>, tunnels: List<String>, rule
     var protect by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf("domain_suffix") }
     var value by remember { mutableStateOf("") }
-    var dest by remember { mutableStateOf(destinations.firstOrNull().orEmpty()) }
+    var dest by remember { mutableStateOf<String?>(destinations.firstOrNull()) }
     val context = LocalContext.current
     var apps by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -235,11 +251,14 @@ private fun RuleComposer(destinations: List<String>, tunnels: List<String>, rule
     Choice(stringResource(R.string.hydra_match), kind, if (protect) listOf("package_name","domain_suffix","domain","ip_cidr") else listOf("domain_suffix","domain","domain_keyword","ip_cidr","port","package_name")) { kind = it; value = "" }
     if (kind == "package_name") {
         LaunchedEffect(Unit) {
-            apps = withContext(Dispatchers.IO) {
-                context.packageManager.getInstalledApplications(0).map { app ->
-                    app.loadLabel(context.packageManager).toString() to app.packageName
-                }.sortedBy { it.first.lowercase() }
-            }
+            try {
+                apps = withContext(Dispatchers.IO) {
+                    context.packageManager.getInstalledApplications(0).map { app ->
+                        app.loadLabel(context.packageManager).toString() to app.packageName
+                    }.sortedBy { it.first.lowercase() }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { problem = e.localizedMessage ?: e.toString() }
         }
     }
     OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true,
@@ -249,8 +268,10 @@ private fun RuleComposer(destinations: List<String>, tunnels: List<String>, rule
             TextButton(onClick = { value = app.second }) { Text(app.first + " · " + app.second) }
         }
     }
-    Choice(stringResource(R.string.hydra_default_route), dest, if (protect) tunnels else destinations + "block") { dest = it }
-    TextButton(enabled = value.isNotBlank() && dest.isNotBlank(), onClick = {
+    val reject = stringResource(R.string.hydra_reject)
+    Choice(stringResource(R.string.hydra_default_route), dest, if (protect) tunnels else destinations + listOf(null),
+        display = { it ?: reject }) { dest = it }
+    TextButton(enabled = value.isNotBlank(), onClick = {
         try {
             val values = JSONArray()
             value.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.forEach {
@@ -262,7 +283,7 @@ private fun RuleComposer(destinations: List<String>, tunnels: List<String>, rule
             }
             require(values.length() > 0)
             val added = JSONObject().put(kind, values)
-            if (dest == "block") added.put("action","reject") else added.put("outbound",dest)
+            if (dest == null) added.put("action","reject") else added.put("outbound",dest)
             val old = JSONArray(rules)
             val result = JSONArray()
             var inserted = false
