@@ -44,9 +44,14 @@ internal object HydraVerifiedApps {
         return host
     }
 
-    internal fun verifiedHosts(states: Map<String, Int>): Set<String> = states.entries
-        .filter { it.value == DomainVerificationUserState.DOMAIN_STATE_VERIFIED }
-        .mapNotNullTo(sortedSetOf()) { exactHost(it.key) }
+    internal fun verifiedHosts(states: Map<String, Int>): Set<String> {
+        val hosts = sortedSetOf<String>()
+        // Android ArrayMap reuses one mutable Map.Entry while iterating. Copy each host immediately.
+        for ((host, state) in states) {
+            if (state == DomainVerificationUserState.DOMAIN_STATE_VERIFIED) exactHost(host)?.let(hosts::add)
+        }
+        return hosts
+    }
 
     internal fun signerId(certificates: List<ByteArray>): String? {
         if (certificates.isEmpty() || certificates.any { it.isEmpty() }) return null
