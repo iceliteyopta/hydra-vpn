@@ -52,6 +52,10 @@ def main():
     for option in ("payload", "public-key", "private-key", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
     args = parser.parse_args()
+    derived_key = subprocess.check_output(["openssl", "pkey", "-in", str(args.private_key),
+                                           "-pubout", "-outform", "DER"])
+    if derived_key != args.public_key.read_bytes():
+        raise ValueError("Signing key differs from the verification key embedded in the APK")
     value = json.loads(args.payload.read_bytes())
     validate(value)
     value["domains"].sort()
