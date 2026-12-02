@@ -31,13 +31,15 @@ def wait_for(match, timeout=80):
     while time.monotonic() < until:
         try:
             visible = nodes()
-            # A cold Pixel Launcher can time out during emulator boot. Dismiss
-            # only its own prompt; keep Hydra errors visible for diagnosis.
+            # The stock launcher sometimes hangs during AVD boot. Close its
+            # ANR without starting another activity over Android's VPN consent.
             if any("Pixel Launcher isn't responding" in n.get("text", "") for n in visible):
-                choice = next((n for n in visible if n.get("text") == "Wait"), None)
+                choice = next((n for n in visible if n.get("resource-id") == "android:id/aerr_close"
+                               or n.get("text") == "Close app"), None)
+                if choice is None:
+                    choice = next((n for n in visible if n.get("text") == "Wait"), None)
                 if choice is not None:
                     tap(choice.attrib)
-                    adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
                     continue
             for node in visible:
                 if match(node.attrib):
@@ -256,13 +258,18 @@ def installed_code():
 
 before = installed_code()
 assert before == 2502, f"Unexpected installed upgrade source versionCode={before}"
+# Upgrade the same way as an existing user who already granted Android VPN access.
+adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()
 adb("install", "-r", "-g", str(apk))
 assert before < installed_code() == int(version["VERSION_CODE"]), "APK did not upgrade the installed version"
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
 label("HydraTest")
 tap(label("Connect"))
-tap(wait_for(lambda n: n.get("resource-id") == "android:id/button1"))
+state = wait_for(lambda n: (n.get("package") == PACKAGE and n.get("text") == "Connected")
+                 or (n.get("package") == "com.android.vpndialogs" and n.get("resource-id") == "android:id/button1"))
+if state.get("package") == "com.android.vpndialogs":
+    tap(state)
 label("Connected")
 with open("hydra-android-connected.png", "wb") as output:
     subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=output, check=True)
