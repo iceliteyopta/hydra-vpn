@@ -13,7 +13,7 @@ namespace Hydra
     public static class Updater
     {
         public const string Repo = "iceliteyopta/hydra-vpn";
-        public const string CurrentVersion = "2.4.5";
+        public const string CurrentVersion = "2.4.6";
 
         public class Release
         {

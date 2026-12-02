@@ -118,6 +118,7 @@ namespace Hydra
             Disposed += (s, e) => { engine.Log -= AppendLog; History.Added -= HistoryAdded; logTimer.Dispose(); };
             engine.Traffic += rates => Ui(() => OnTraffic(rates));
             engine.TunnelProblem += (tag, msg) => Ui(() => AutoHeal(tag));
+            engine.VerifiedOpenVpnFailure += (tag, current) => Ui(() => { if (current()) AutoHeal(tag); });
             engine.TunnelStatus += (n, st) => Ui(() => { statuses[n] = st; RefreshStatuses(); });
             engine.StateChanged += st => Ui(() => OnState(st));
             engine.KillChanged += on => Ui(RefreshKill);
@@ -1114,7 +1115,7 @@ namespace Hydra
             var tgHeal = new ToggleSwitch();
             tgHeal.SetSilently(P.AutoReconnect);
             tgHeal.CheckedChanged += (s, e) => { P.AutoReconnect = tgHeal.Checked; Save(); };
-            AddRow(tl, I18n.L("Автопереподключение"), tgHeal, I18n.L("При тайм-аутах Hysteria2 проверяет оба пути на выбранном Wi-Fi. Для остальных туннелей Hydra переподключает VPN."));
+            AddRow(tl, I18n.L("Автопереподключение"), tgHeal, I18n.L("Hysteria2 проверяет оба пути на выбранном Wi-Fi. Встроенный OpenVPN восстанавливает свою сессию отдельно, пока включены другие туннели."));
 
             var folder = new FlatButton(I18n.L("Открыть папку Hydra"), Theme.IcFolder, ButtonKind.Secondary);
             folder.Click += (s, e) => Process.Start("explorer.exe", "\"" + AppPaths.BaseDir + "\"");

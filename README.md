@@ -13,6 +13,7 @@
 - **Rule-based routing.** Route by domain (with subdomains), exact domain, keyword, geosite category, IP/subnet, geoip country, app (`.exe`) or port. First match wins; everything else goes to a tunnel or direct.
 - **Kill switch per app and per site.** Selected apps (Claude Desktop and Claude Code by default) and sites never leave the tunnel. If the VPN drops, Windows Firewall blocks them from going out directly.
 - **OpenVPN without installing OpenVPN.** `.ovpn` files are converted to the OpenVPN client built into sing-box 1.14. Routes and DNS pushed by the server are picked up automatically.
+- After OpenVPN recovers, Hydra ignores timeouts from older connections. A burst of new timeouts triggers a TCP check against services that recently responded through that tunnel. Embedded OpenVPN recovers its own session when other tunnels are enabled. When OpenVPN is the only tunnel, a confirmed failure can trigger auto-reconnect.
 - **Import anything.** `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `hysteria://`, `tuic://`, base64 subscriptions, `.ovpn`, WireGuard / AmneziaWG `.conf`.
 - **Split DNS.** Domains routed into a tunnel are resolved through that tunnel; direct domains use the system resolver.
 - **Presets.** One-click rules for YouTube, Telegram, Discord, Meta, X, AI services, Russian sites, ads.

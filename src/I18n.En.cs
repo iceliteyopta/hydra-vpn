@@ -14,7 +14,7 @@ namespace Hydra
             T("через ретранслятор", "via relay");
             T("Не удалось подтвердить переключение", "Could not confirm path selection");
             T("Неизвестный активный путь", "Unrecognized active path");
-            T("При тайм-аутах Hysteria2 проверяет оба пути на выбранном Wi-Fi. Для остальных туннелей Hydra переподключает VPN.", "On the selected Wi-Fi, Hysteria2 checks both paths after timeouts. For other tunnels, Hydra reconnects the VPN.");
+            T("Hysteria2 проверяет оба пути на выбранном Wi-Fi. Встроенный OpenVPN восстанавливает свою сессию отдельно, пока включены другие туннели.", "Hysteria2 checks both paths on the selected Wi-Fi. Embedded OpenVPN recovers its own session while other tunnels are enabled.");
             T("Ретранслятор Wi-Fi…", "Wi-Fi relay…");
             T("Имя сети Wi-Fi в Windows. Оставьте пустым, чтобы отключить ретранслятор.", "Windows Wi-Fi network name. Leave blank to disable the relay.");
             T("Адрес UDP-ретранслятора. Порт берётся из ссылки Hysteria2.", "UDP relay address. Hydra uses the port from the Hysteria2 link.");
@@ -335,6 +335,9 @@ namespace Hydra
             T("Уведомления о сбоях", "Failure notifications");
             T("Всплывающие уведомления Windows: обрыв VPN, туннель не отвечает, ошибка подключения, kill switch, сбой Hydra", "Windows notifications: VPN drop, unresponsive tunnel, connection error, kill switch, Hydra crash");
             // --- автопереподключение ---
+            T("Новое соединение через OpenVPN прошло.", "A fresh connection through OpenVPN succeeded.");
+            T("Недостаточно данных для проверки OpenVPN.", "OpenVPN reachability could not be verified.");
+            T("Повторная проверка OpenVPN не прошла.", "Repeated OpenVPN connectivity checks failed.");
             T("Автопереподключение: ", "Auto-reconnect: ");
             T("Автопереподключение VPN", "VPN auto-reconnect");
             T("Переподключаю VPN", "Reconnecting VPN");

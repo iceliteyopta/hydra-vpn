@@ -21,6 +21,7 @@ namespace Hydra
     {
         internal TunAddresses Addresses;
         internal readonly List<TunnelPaths> PathPairs = new List<TunnelPaths>();
+        internal readonly Dictionary<string, OpenVpnProbe> OpenVpnProbes = new Dictionary<string, OpenVpnProbe>();
         public Dictionary<string, object> Config;
         public List<ExternalTunnel> Externals = new List<ExternalTunnel>();
         public List<string> Warnings = new List<string>();
@@ -67,6 +68,11 @@ namespace Hydra
         public static string StatsSecret = "";
 
         public static BuildResult Build(Profile p, bool resolveHosts)
+        {
+            return Build(p, resolveHosts, false);
+        }
+
+        internal static BuildResult Build(Profile p, bool resolveHosts, bool monitorOpenVpn)
         {
             var res = new BuildResult();
             var outbounds = new List<object>();
@@ -289,7 +295,10 @@ namespace Hydra
             var cfg = new Dictionary<string, object>();
             cfg["log"] = D.New("level", string.IsNullOrEmpty(p.LogLevel) ? "info" : p.LogLevel, "timestamp", true);
             cfg["dns"] = D.New("servers", dnsServers, "rules", dnsRules, "final", dnsFinal, "strategy", "ipv4_only");
-            cfg["inbounds"] = new List<object> { tun };
+            var inbounds = new List<object> { tun };
+            if (monitorOpenVpn && nativeOvpn.Count > 0)
+                OpenVpnProbe.Configure(nativeOvpn, res.OpenVpnProbes, inbounds, routeRules, StatsPort);
+            cfg["inbounds"] = inbounds;
             cfg["outbounds"] = outbounds;
             if (endpoints.Count > 0) cfg["endpoints"] = endpoints;
             cfg["route"] = route;

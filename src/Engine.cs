@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace Hydra
@@ -30,11 +32,15 @@ namespace Hydra
         public event Action<Dictionary<string, long[]>> Traffic;
         // Туннель много раз подряд выдаёт ошибки — похоже, сервер не отвечает
         public event Action<string, string> TunnelProblem;
+        internal event Action<string, Func<bool>> VerifiedOpenVpnFailure;
         readonly Dictionary<string, List<DateTime>> tunnelErrors = new Dictionary<string, List<DateTime>>();
         readonly Dictionary<string, DateTime> tunnelAlerted = new Dictionary<string, DateTime>();
         HashSet<string> tunnelTags = new HashSet<string>();
         volatile Dictionary<string, PathRecovery> pathChecks = new Dictionary<string, PathRecovery>();
         volatile Dictionary<string, string> pathOwners = new Dictionary<string, string>();
+        volatile Dictionary<string, OpenVpnProbe> openVpnProbes = new Dictionary<string, OpenVpnProbe>();
+        Profile monitoredProfile;
+        bool multipleTunnels;
 
         readonly Dictionary<string, DateTime> reestablished = new Dictionary<string, DateTime>();
 
@@ -65,6 +71,9 @@ namespace Hydra
                 EndPathMonitoring();
                 tunnelErrors.Clear(); tunnelAlerted.Clear(); reestablished.Clear();
                 tunnelTags = tags;
+                multipleTunnels = tags.Count > 1;
+                monitoredProfile = p;
+                openVpnProbes = res.OpenVpnProbes;
                 pathOwners = owners;
                 pathChecks = checks;
                 foreach (var check in checks.Values) if (check != null) check.StartMonitoring();
@@ -75,6 +84,7 @@ namespace Hydra
         {
             var previous = pathChecks;
             pathChecks = new Dictionary<string, PathRecovery>();
+            openVpnProbes = new Dictionary<string, OpenVpnProbe>();
             foreach (var check in previous.Values) if (check != null) check.Dispose();
         }
 
@@ -92,11 +102,20 @@ namespace Hydra
 
         void WatchAt(string line, DateTime now)
         {
-            // Туннель переподключился сам (у рабочего OpenVPN — каждые ~2 часа): следующие 2 минуты следим строже
-            if (line.IndexOf("re-established", StringComparison.Ordinal) >= 0)
-                foreach (var tag in tunnelTags)
-                    if (line.IndexOf("[" + tag + "]", StringComparison.Ordinal) >= 0)
-                        lock (tunnelErrors) reestablished[tag] = now;
+            if (line.Contains("]: tunnel re-established to ") || line.Contains("]: tunnel established to "))
+            {
+                foreach (string tag in tunnelTags)
+                    if (line.Contains("endpoint/openvpn-client[" + tag + "]: tunnel "))
+                        lock (tunnelErrors)
+                        {
+                            reestablished[tag] = now;
+                            tunnelErrors.Remove(tag);
+                            tunnelAlerted.Remove(tag);
+                            OpenVpnProbe probe;
+                            if (openVpnProbes.TryGetValue(tag, out probe)) probe.Revision++;
+                        }
+                return;
+            }
             if (line.IndexOf("ERROR", StringComparison.Ordinal) < 0) return;
             // Считаем только «туннель не довёз»: таймауты. Шум не считаем: служба обновлений Windows (порт 7680)
             // стучится в соседей по локальной сети, а «no route to host» — это просто адрес вне сетей сервера.
@@ -118,19 +137,29 @@ namespace Hydra
                 List<DateTime> list;
                 lock (tunnelErrors)
                 {
+                    DateTime restored;
+                    if (reestablished.TryGetValue(tag, out restored) &&
+                        StartedBeforeRecovery(line, (now - restored).TotalSeconds)) continue;
                     if (!tunnelErrors.TryGetValue(tag, out list)) tunnelErrors[tag] = list = new List<DateTime>();
                     list.Add(now);
                     list.RemoveAll(t => (now - t).TotalSeconds > 60);
-                    DateTime last, re;
-                    int threshold = reestablished.TryGetValue(tag, out re) && (now - re).TotalSeconds < 120 ? 3 : 5;
+                    DateTime last;
                     PathRecovery recovery;
                     bool scoped = pathChecks.TryGetValue(tag, out recovery);
                     int cooldown = recovery == null ? 180 : 30;
-                    if (list.Count >= threshold && (!tunnelAlerted.TryGetValue(tag, out last) || (now - last).TotalSeconds >= cooldown))
+                    if (list.Count >= 5 && (!tunnelAlerted.TryGetValue(tag, out last) || (now - last).TotalSeconds >= cooldown))
                     {
                         tunnelAlerted[tag] = now;
                         list.Clear();
                         string msg = line.Length > 200 ? line.Substring(line.Length - 200) : line;
+                        OpenVpnProbe probe;
+                        if (openVpnProbes.TryGetValue(tag, out probe))
+                        {
+                            if (!monitoredProfile.AutoReconnect)
+                                History.Add(History.TunnelError, I18n.L("Туннель «") + tag + I18n.L("» не отвечает"), msg.Trim());
+                            else if (!probe.Checking) VerifyOpenVpn(tag, probe, msg);
+                            continue;
+                        }
                         History.Add(History.TunnelError, I18n.L("Туннель «") + tag + I18n.L("» не отвечает"), msg.Trim());
                         if (recovery != null) recovery.Check();
                         else if (!scoped) { var h = TunnelProblem; if (h != null) h(tag, msg); }
@@ -139,9 +168,68 @@ namespace Hydra
             }
         }
 
+        static readonly Regex FlowAge = new Regex(@"\bERROR \[\d+ (?:(?<n>\d+(?:\.\d+)?)(?<u>ms|[µμu]s|ns|h|m|s))+\]");
+
+        static bool StartedBeforeRecovery(string line, double secondsSinceRecovery)
+        {
+            var age = FlowAge.Match(line);
+            if (!age.Success) return false;
+            double seconds = 0;
+            var numbers = age.Groups["n"].Captures;
+            var units = age.Groups["u"].Captures;
+            for (int i = 0; i < numbers.Count; i++)
+            {
+                double value;
+                if (!double.TryParse(numbers[i].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value))
+                    return false;
+                switch (units[i].Value)
+                {
+                    case "h": seconds += 3600 * value; break;
+                    case "m": seconds += 60 * value; break;
+                    case "s": seconds += value; break;
+                    case "ms": seconds += value / 1000; break;
+                    case "ns": seconds += value / 1000000000; break;
+                    default: seconds += value / 1000000; break;
+                }
+            }
+            // Both the log timestamp and multi-minute duration are rounded to seconds.
+            return seconds + 1 >= secondsSinceRecovery;
+        }
+
+        void VerifyOpenVpn(string tag, OpenVpnProbe probe, string detail)
+        {
+            int session = generation, revision = probe.Revision;
+            probe.Checking = true;
+            var profile = monitoredProfile;
+            Func<bool> current = () => generation == session && probe.Revision == revision &&
+                State == "connected" && profile.AutoReconnect;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    bool? ok = probe.Check(current);
+                    lock (tunnelErrors)
+                    {
+                        if (!current()) return;
+                        if (ok == true) { L(tag + " · " + I18n.L("Новое соединение через OpenVPN прошло.")); return; }
+                        string reason = !ok.HasValue ? I18n.L("Недостаточно данных для проверки OpenVPN.") :
+                            I18n.L("Повторная проверка OpenVPN не прошла.");
+                        L(tag + " · " + reason);
+                        History.Add(History.TunnelError, tag + " · " + reason, detail);
+                        // Embedded OpenVPN already retries its own session. Do not interrupt
+                        // unrelated tunnels or restart on an inconclusive local probe.
+                        if (!ok.HasValue || multipleTunnels) return;
+                        var h = VerifiedOpenVpnFailure; if (h != null) h(tag, current);
+                    }
+                }
+                finally { lock (tunnelErrors) probe.Checking = false; }
+            });
+        }
+
         // Опрос локального API sing-box раз в секунду
         void StatsLoop(int session, int port, string secret)
         {
+            var probes = openVpnProbes;
             var prev = new Dictionary<string, long[]>();
             long prevUp = -1, prevDown = -1;
             var elapsed = Stopwatch.StartNew();
@@ -182,6 +270,11 @@ namespace Hydra
                             long du = 0, dd = 0;
                             if (prev.TryGetValue(id, out p)) { du = Math.Max(0, up - p[0]); dd = Math.Max(0, down - p[1]); }
                             else if (prevUp >= 0) { du = up; dd = down; } // новое соединение после первого опроса
+                            OpenVpnProbe probe;
+                            object metadata;
+                            if (dd > 0 && probes.TryGetValue(tag, out probe) &&
+                                c.TryGetValue("metadata", out metadata) && metadata is Dictionary<string, object>)
+                                probe.Observe((Dictionary<string, object>)metadata, DateTime.UtcNow);
                             seen[id] = new[] { up, down };
                             long[] r;
                             if (!rates.TryGetValue(tag, out r)) rates[tag] = r = new long[2];
@@ -319,7 +412,7 @@ namespace Hydra
             L(I18n.L("Собираю конфигурацию…"));
             ConfigBuilder.StatsPort = Proc.FreePort();
             ConfigBuilder.StatsSecret = Guid.NewGuid().ToString("N");
-            BuildResult res = ConfigBuilder.Build(p, true);
+            BuildResult res = ConfigBuilder.Build(p, true, true);
             if (session != generation) return;
             Directory.CreateDirectory(AppPaths.RunDir);
             File.WriteAllText(cfg, Json.Serialize(res.Config), new UTF8Encoding(false));
