@@ -13,6 +13,8 @@ import android.os.Build
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -112,7 +114,7 @@ fun HydraConnectionTools(status: Status) {
         onDismissRequest = { open = false }, shape = GlassDialogShape, containerColor = HydraPanel,
         title = { Text(stringResource(R.string.hydra_diag_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { (label, value) -> Column {
                     Text(label, color = HydraMuted, style = MaterialTheme.typography.labelMedium)
                     Text(value, style = MaterialTheme.typography.bodyLarge)

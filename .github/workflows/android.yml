@@ -4,6 +4,8 @@ on:
   push:
     branches: [rust-android-port]
     paths-ignore:
+      - 'android/catalog/**'
+      - '.github/workflows/routing-catalog.yml'
       - 'android/ui-test.*'
       - 'android/tests/HydraTextInput.java'
       - 'android/tests/HydraRouteProbe.java'
