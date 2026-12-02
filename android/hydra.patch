@@ -1016,7 +1016,7 @@ index 9fe034e..6b9c032 100644
 +    <color name="ic_launcher_background">#101528</color>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fa24713..30476cf 100644
+index fa24713..4825c82 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -1028,6 +1028,15 @@ index fa24713..30476cf 100644
      <string name="app_version_title">App version</string>
      <string name="language">Language</string>
      <string name="system_default">System default</string>
+@@ -356,7 +356,7 @@
+ 
+     <!-- Errors -->
+     <string name="error_title">Error</string>
+-    <string name="error_missing_vpn_permission">Missiong VPN permission</string>
++    <string name="error_missing_vpn_permission">Allow the VPN connection to start Hydra.</string>
+     <string name="error_empty_configuration">Empty configuration</string>
+     <string name="error_empty_file">Empty file</string>
+     <string name="error_decode_profile">Failed to decode profile: %s</string>
 diff --git a/app/src/other/java/io/nekohasekai/sfa/vendor/Vendor.kt b/app/src/other/java/io/nekohasekai/sfa/vendor/Vendor.kt
 index fa39ea9..1bcf09a 100644
 --- a/app/src/other/java/io/nekohasekai/sfa/vendor/Vendor.kt

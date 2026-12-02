@@ -39,7 +39,7 @@
     <string name="hydra_find_app">Find an app</string>
     <string name="hydra_dns_servers">Edit DNS servers</string>
     <string name="hydra_protect">Require tunnel for an app</string>
-    <string name="hydra_recover">Reconnect after repeated tunnel timeouts</string>
+    <string name="hydra_recover">Recover the tunnel after repeated timeouts</string>
     <string name="hydra_updates">Check GitHub on startup</string>
     <string name="hydra_check">Check for update</string>
     <string name="hydra_new">A new Hydra APK is available.</string>

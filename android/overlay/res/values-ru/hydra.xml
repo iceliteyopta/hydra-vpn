@@ -1,4 +1,5 @@
 <resources>
+    <string name="error_missing_vpn_permission">Чтобы запустить Hydra, разрешите VPN-подключение в системном окне Android.</string>
     <string name="hydra_no_download_handler">Не удалось открыть ссылку на APK. Её можно скопировать и открыть в браузере.</string>
     <string name="hydra_copy_download_link">Скопировать ссылку</string>
     <string name="hydra_relay_title">Ретранслятор Hysteria2</string>
@@ -39,7 +40,7 @@
     <string name="hydra_find_app">Найти приложение</string>
     <string name="hydra_dns_servers">Изменить DNS-серверы</string>
     <string name="hydra_protect">Обязательный туннель для приложения</string>
-    <string name="hydra_recover">Переподключение при тайм-аутах туннеля</string>
+    <string name="hydra_recover">Восстанавливать туннель после повторных тайм-аутов</string>
     <string name="hydra_updates">Проверять GitHub при запуске</string>
     <string name="hydra_check">Проверить обновления</string>
     <string name="hydra_new">Доступен новый APK Hydra.</string>
