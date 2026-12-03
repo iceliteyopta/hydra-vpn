@@ -199,6 +199,7 @@ def expect_app_route(package, expected, host="unrelated-hydra-fixture.invalid", 
     log = Path("test-server.log")
     offset = log.stat().st_size
     answer = adb("shell", "am", "instrument", "-w", "-r", "-e", "nonce", nonce, "-e", "host", host,
+                 "-e", "observeNetwork", str(network is not None).lower(),
                  package + "/" + PROBE + ".HydraRouteProbe")
     uid = re.search(r"^INSTRUMENTATION_RESULT: uid=(\d+)", answer, flags=re.MULTILINE)
     ok = ("INSTRUMENTATION_CODE: -1" in answer and uid

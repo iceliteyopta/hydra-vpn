@@ -13,8 +13,7 @@ install_probe() {
     local package=$1 label=$2 apk="$input_tool/$1.apk"
     local links=""
     if [[ "$package" == io.github.iceliteyopta.hydra.neutral ]]; then
-        links='<activity android:name="android.app.Activity" android:exported="true">
-            <intent-filter android:autoVerify="true">
+        links='<intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
@@ -24,15 +23,16 @@ install_probe() {
                 <data android:host="new.hydra-dal.example.com"/>
                 <data android:host="user.hydra-dal.example.com"/>
                 <data android:host="hydra-dal-ci.github.io"/>
-            </intent-filter>
-        </activity>'
+            </intent-filter>'
     fi
     cat > "$input_tool/AndroidManifest.xml" <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <application android:label="$label" android:hasCode="true" android:testOnly="true">$links</application>
+    <application android:label="$label" android:hasCode="true" android:testOnly="true">
+        <activity android:name="android.app.Activity" android:exported="true">$links</activity>
+    </application>
     <instrumentation android:name="io.github.iceliteyopta.hydra.test.HydraTextInput" android:targetPackage="$package"/>
     <instrumentation android:name="io.github.iceliteyopta.hydra.test.HydraRouteProbe" android:targetPackage="$package"/>
 </manifest>
