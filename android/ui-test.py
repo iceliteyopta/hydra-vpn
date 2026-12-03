@@ -301,7 +301,7 @@ def check_verified_apps():
     deadline = time.monotonic() + 45
     while True:
         try:
-            expect_app_route(NEUTRAL, "vpn", one)
+            expect_app_route(NEUTRAL, "vpn", one, "vpn")
             break
         except (RuntimeError, AssertionError):
             if time.monotonic() >= deadline:
