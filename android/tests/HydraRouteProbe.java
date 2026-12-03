@@ -2,6 +2,8 @@ package io.github.iceliteyopta.hydra.test;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.Process;
 import java.io.BufferedReader;
@@ -27,6 +29,15 @@ public final class HydraRouteProbe extends Instrumentation {
         Bundle result = new Bundle();
         result.putInt("uid", Process.myUid());
         try (Socket socket = new Socket()) {
+            ConnectivityManager cm = getTargetContext().getSystemService(ConnectivityManager.class);
+            NetworkCapabilities network = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            String transport = "unknown";
+            if (network != null) {
+                if (network.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transport = "vpn";
+                else if (network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transport = "wifi";
+                else if (network.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transport = "cellular";
+            }
+            result.putString("transport", transport);
             socket.connect(new InetSocketAddress("10.0.2.2", 28080), 6000);
             socket.setSoTimeout(6000);
             String request = "GET /" + nonce + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n";

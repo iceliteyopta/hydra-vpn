@@ -6,10 +6,10 @@
     <string name="hydra_smart_profile_hint">Маршруты из активного профиля и настройки VPN для приложений.</string>
     <string name="hydra_smart_ru_hint">Российские домены, сайты из каталога и российские IP идут напрямую. Остальное — через VPN.</string>
     <string name="hydra_smart_selective_hint">Только выбранные приложения используют VPN.</string>
-    <string name="hydra_smart_ru_priority">Выбор действует для всех соединений приложения. Блокировки из профиля сохраняются.</string>
+    <string name="hydra_smart_ru_priority">Режим «Напрямую» сохраняет блокировки профиля. В режиме «Вне VPN Android» весь трафик приложения идёт мимо Hydra. Если включена настройка Android «Блокировать соединения без VPN», приложение останется без сети.</string>
     <string name="hydra_smart_next">Изменения вступят в силу при следующем подключении.</string>
     <string name="hydra_smart_apps">Правила приложений</string>
-    <string name="hydra_smart_counts">Через VPN: %1$d · Напрямую: %2$d</string>
+    <string name="hydra_smart_counts">Через VPN: %1$d · Напрямую: %2$d · Вне VPN: %3$d</string>
     <string name="hydra_smart_selected_count">Выбрано приложений: %1$d</string>
     <string name="hydra_smart_search">Поиск установленных приложений</string>
     <string name="hydra_smart_only_selected">Только выбранные</string>
@@ -17,6 +17,9 @@
     <string name="hydra_smart_default">По правилам режима</string>
     <string name="hydra_smart_vpn">Через VPN</string>
     <string name="hydra_smart_direct">Напрямую</string>
+    <string name="hydra_smart_outside">Вне VPN Android</string>
+    <string name="hydra_smart_outside_inactive">Исключение не действует</string>
+    <string name="hydra_smart_outside_unavailable">Доступно для установленных приложений с отдельным сетевым идентификатором, кроме самой Hydra.</string>
     <string name="hydra_smart_uninstalled">Не установлено</string>
     <string name="hydra_smart_no_matches">Приложения не найдены</string>
     <string name="hydra_smart_done">Готово</string>

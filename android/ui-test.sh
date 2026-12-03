@@ -31,6 +31,7 @@ install_probe() {
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <application android:label="$label" android:hasCode="true" android:testOnly="true">$links</application>
     <instrumentation android:name="io.github.iceliteyopta.hydra.test.HydraTextInput" android:targetPackage="$package"/>
     <instrumentation android:name="io.github.iceliteyopta.hydra.test.HydraRouteProbe" android:targetPackage="$package"/>
@@ -69,8 +70,8 @@ adb shell settings put global mobile_data_always_on 1
 adb shell svc data enable
 adb shell svc wifi enable
 adb shell cmd wifi connect-network AndroidWifi open
-curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2504/Hydra-Mobile.apk -o previous.apk
-echo 'b04afa4f758921fdfe81125ac8603e88879845a57f81f268af92c4a48ae7d4a6  previous.apk' | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2505/Hydra-Mobile.apk -o previous.apk
+echo 'be354e91ba33312860c1bfe51be0cb99ea34741d1d460663b69c6c841eff5917  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then

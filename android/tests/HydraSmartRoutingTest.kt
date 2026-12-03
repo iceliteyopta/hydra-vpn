@@ -64,6 +64,13 @@ fun main() {
     }
     val tun = ru.getJSONArray("inbounds").getJSONObject(0)
     check(!tun.has("include_package") && !tun.has("exclude_package") && !tun.has("route_exclude_address"))
+    val outside = settings.copy(outsideApps = setOf("outside.one", app, "force.vpn", "force.direct"))
+    val excluded = prepare(outside)
+    val exclusionTun = excluded.getJSONArray("inbounds").getJSONObject(0)
+    check(!exclusionTun.has("include_package") && exclusionTun.strings("exclude_package") == listOf("outside.one"))
+    check(excluded.getJSONObject("route").toString() == ru.getJSONObject("route").toString())
+    check(excluded.getJSONObject("dns").toString() == ru.getJSONObject("dns").toString())
+    check(HydraSmartRouting.prepare(original, outside.copy(mode = "profile"), app) { error("unexpected asset read") } == original)
     check(ru.getJSONObject("route").getBoolean("find_process") && !ru.getJSONObject("dns").getBoolean("reverse_mapping"))
     check(ru.getJSONObject("dns").getJSONArray("servers").objects().single { it.optString("detour") == "VPN" }.getString("server") == "9.9.9.9")
     for (local in listOf("127.0.0.1", "192.168.1.1", "fd00::1", "localhost", "dns.home.arpa")) {
@@ -83,7 +90,7 @@ fun main() {
     }
 
     for (selected in listOf(emptySet(), setOf("selected.one"))) {
-        val only = prepare(settings.copy(mode = "selective", selectedApps = selected))
+        val only = prepare(outside.copy(mode = "selective", selectedApps = selected))
         val allowed = only.getJSONArray("inbounds").getJSONObject(0)
         check(allowed.strings("include_package").toSet() == selected + app && !allowed.has("exclude_package"))
         for (field in listOf("dns", "route")) check(only.rules(field).none { it.has("domain_suffix") || it.has("ip_cidr") || it.has("package_name") })
@@ -101,5 +108,5 @@ fun main() {
         check(runCatching { prepare(settings, base.replace("\"type\":\"socks\"", "\"type\":\"$nonVpn\"")) }.isFailure)
     }
     check(runCatching { prepare(settings, base.replace("\"server\":\"upstream\"", "\"action\":\"evaluate\",\"server\":\"upstream\"")) }.isFailure)
-    println("Verified both smart modes, package precedence, bundled regional data, DNS and profile restoration.")
+    println("Verified smart modes, Android app exclusions, package precedence, bundled regional data, DNS and profile restoration.")
 }

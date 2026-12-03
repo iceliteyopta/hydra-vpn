@@ -194,7 +194,7 @@ def route_markers():
             tunneled.shutdown()
 
 
-def expect_app_route(package, expected, host="unrelated-hydra-fixture.invalid"):
+def expect_app_route(package, expected, host="unrelated-hydra-fixture.invalid", network=None):
     nonce = secrets.token_hex(8)
     log = Path("test-server.log")
     offset = log.stat().st_size
@@ -205,12 +205,18 @@ def expect_app_route(package, expected, host="unrelated-hydra-fixture.invalid"):
           and f"INSTRUMENTATION_RESULT: route={expected}:{nonce}" in answer)
     if not ok:
         raise RuntimeError(f"{package} did not receive the {expected} response for {host}: {answer}")
+    transport = re.search(r"^INSTRUMENTATION_RESULT: transport=(\w+)", answer, flags=re.MULTILINE)
+    if network is not None:
+        allowed = {"wifi", "cellular"} if network == "physical" else {network}
+        assert transport and transport[1] in allowed, f"Unexpected Android default network for {package}: {answer}"
     with log.open("rb") as stream:
         stream.seek(offset)
         used_tunnel = any("[primary-fixture]" in line and "connection to 10.0.2.2:28080" in line
                           for line in stream.read().decode(errors="replace").splitlines())
     assert used_tunnel == (expected == "vpn"), f"Hysteria2 server disagrees with marker for {package}"
     print(f"Application {package} (uid {uid[1]}) received the {expected} reply for {host}", flush=True)
+    if network is not None:
+        print(f"Android default network for {package} (uid {uid[1]}): {transport[1]}", flush=True)
     return int(uid[1])
 
 
@@ -223,8 +229,9 @@ def set_routing_mode(current, target, choices=(), saved_count=None):
         scroll_to(saved_count)
     if choices:
         tap(scroll_to("App rules"))
-        set_field("Hydra route")
         for app, override in choices:
+            # Keep the query distinct from the label that the test taps.
+            set_field(app.removeprefix("Hydra "))
             tap(scroll_to(app, within_row=True))
             if override:
                 tap(label(override))
@@ -238,8 +245,8 @@ def check_package_routes(probes):
     tap(label("Connect"))
     label("Connected")
     uids = {}
-    for package, path, host in probes:
-        uids[package] = expect_app_route(package, path, host)
+    for package, *arguments in probes:
+        uids[package] = expect_app_route(package, *arguments)
     assert len(set(uids.values())) == len(uids), "Package probes unexpectedly share an Android UID"
     tap(label("Disconnect"))
     label("Disconnected")
@@ -273,7 +280,8 @@ def check_verified_apps():
     verify_app_hosts(one, two, shared)
     adb("shell", "pm", "set-app-links-user-selection", "--user", "0", "--package", NEUTRAL, "true", user)
     configure_verified_app(one)
-    check_package_routes(((NEUTRAL, "direct", one), (NEIGHBOR, "vpn", one), (NEUTRAL, "vpn", two),
+    check_package_routes(((NEIGHBOR, "vpn", "unrelated-hydra-fixture.invalid", "vpn"),
+                          (NEUTRAL, "direct", one), (NEIGHBOR, "vpn", one), (NEUTRAL, "vpn", two),
                           (NEUTRAL, "vpn", "child." + one), (NEUTRAL, "vpn", user)))
 
     configure_verified_app("All verified domains")
@@ -309,7 +317,7 @@ def check_smart_routing():
     domestic = "hydra-fixture.example.ru"
     foreign = "unrelated-hydra-fixture.invalid"
     catalog_host = "bioinf.me"
-    selected_probes = ((PROBE, "vpn", domestic), (CONTROL, "direct", foreign))
+    selected_probes = ((PROBE, "vpn", domestic, "vpn"), (CONTROL, "direct", foreign, "physical"))
     with route_markers():
         expect_app_route(CONTROL, "direct")
         set_routing_mode("Profile rules", selective, [("Hydra route probe", None)])
@@ -325,12 +333,15 @@ def check_smart_routing():
         tap(label("Dashboard"))
         check_package_routes(selected_probes)
 
-        # Reverse both manual routes in RU mode. A third, unruled UID exercises
-        # domain-based decisions at the same physical IP and destination port.
-        set_routing_mode(selective, russian, [("Hydra route probe", "Direct"),
-                         ("Hydra route control", "Via VPN")], saved_count="Via VPN: 0 · Direct: 0")
-        check_package_routes(((PROBE, "direct", foreign), (CONTROL, "vpn", domestic),
-                              (NEUTRAL, "direct", domestic), (NEUTRAL, "vpn", foreign),
+        # Keep the upgraded Direct rule and exercise each choice at the same IP and port.
+        set_routing_mode(selective, russian, [("Hydra route control", "Via VPN"),
+                         ("Hydra route neighbor", "Outside Android VPN")],
+                         saved_count="Via VPN: 0 · Direct: 1 · Outside VPN: 0")
+        # A core "Direct" rule keeps the app on Android's VPN. A full app exclusion
+        # must give its UID the physical network and the direct HTTP reply.
+        check_package_routes(((PROBE, "direct", foreign, "vpn"), (CONTROL, "vpn", domestic, "vpn"),
+                              (NEIGHBOR, "direct", foreign, "physical"),
+                              (NEUTRAL, "direct", domestic, "vpn"), (NEUTRAL, "vpn", foreign, "vpn"),
                               (NEUTRAL, "direct", catalog_host), (NEUTRAL, "vpn", "child." + catalog_host)))
         tap(label("Settings"))
         tap(scroll_to("Routing"))
@@ -339,6 +350,8 @@ def check_smart_routing():
             subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
         tap(label("Cancel"))
         tap(label("Dashboard"))
+        set_routing_mode(russian, russian, [("Hydra route neighbor", "Use mode rules")],
+                         saved_count="Via VPN: 1 · Direct: 1 · Outside VPN: 1")
         check_verified_apps()
         set_routing_mode(russian, selective, saved_count="Selected apps: 1")
         check_package_routes(selected_probes)
@@ -503,6 +516,9 @@ adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainAct
 label("Hydra")
 import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
 label("HydraTest")
+# Save a real 2.5.5 direct rule. The regional test checks its count after the upgrade.
+set_routing_mode("Profile rules", "Russian services", [("Hydra route probe", "Direct")])
+set_routing_mode("Russian services", "Profile rules")
 # Update in place with a real saved profile. Android verifies the signing lineage.
 apk, = Path("input").glob("*.apk")
 version = dict(line.split("=", 1) for line in Path("android/version.properties").read_text().splitlines())
@@ -514,7 +530,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2504, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2505, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()

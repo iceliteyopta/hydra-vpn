@@ -41,12 +41,13 @@ private fun modeLabel(mode: String): Int = when (mode) {
 }
 
 private val policySaver = listSaver<HydraSmartPolicy, Any>(
-    save = { listOf(it.mode, it.vpnApps.toTypedArray(), it.directApps.toTypedArray(), it.selectedApps.toTypedArray()) },
+    save = { listOf(it.mode, it.vpnApps.toTypedArray(), it.directApps.toTypedArray(), it.selectedApps.toTypedArray(), it.outsideApps.toTypedArray()) },
     restore = {
         HydraSmartPolicy(mode = it[0] as String,
             vpnApps = (it[1] as Array<*>).filterIsInstance<String>().toSet(),
             directApps = (it[2] as Array<*>).filterIsInstance<String>().toSet(),
-            selectedApps = (it[3] as Array<*>).filterIsInstance<String>().toSet())
+            selectedApps = (it[3] as Array<*>).filterIsInstance<String>().toSet(),
+            outsideApps = (it.getOrNull(4) as? Array<*>)?.filterIsInstance<String>()?.toSet().orEmpty())
     },
 )
 
@@ -146,7 +147,7 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
                 }
             }
             if (draft.mode != "profile") {
-                val count = if (draft.mode == "ru") stringResource(R.string.hydra_smart_counts, draft.vpnApps.size, draft.directApps.size)
+                val count = if (draft.mode == "ru") stringResource(R.string.hydra_smart_counts, draft.vpnApps.size, draft.directApps.size, draft.outsideApps.size)
                     else stringResource(R.string.hydra_smart_selected_count, (draft.selectedApps - context.packageName).size)
                 HydraGlassCard(Modifier.fillMaxWidth()) {
                     RoutingLink(Icons.Outlined.Apps, stringResource(R.string.hydra_smart_apps), count, !busy) { showApps = true }
@@ -164,7 +165,7 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
     }
 }
 
-private data class SmartApp(val id: String, val label: String?)
+private data class SmartApp(val id: String, val label: String?, val canExclude: Boolean = false)
 
 @Composable
 private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (HydraSmartPolicy) -> Unit) {
@@ -179,9 +180,10 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
         try {
             installed = withContext(Dispatchers.IO) {
                 val pm = context.packageManager
-                pm.getInstalledApplications(0).map { app ->
+                pm.getInstalledPackages(0).mapNotNull { info ->
+                    val app = info.applicationInfo ?: return@mapNotNull null
                     val label = runCatching { app.loadLabel(pm).toString() }.getOrDefault(app.packageName)
-                    SmartApp(app.packageName, label)
+                    SmartApp(app.packageName, label, !selective && HydraSmartPrefs.canExclude(context, info))
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -190,7 +192,7 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
     // Keep unavailable saved packages in the list until the user finishes editing.
     val apps = remember(installed, initial) {
         val known = installed.orEmpty().associateBy { it.id }
-        val stored = if (selective) initial.selectedApps else initial.vpnApps + initial.directApps
+        val stored = if (selective) initial.selectedApps else initial.vpnApps + initial.directApps + initial.outsideApps
         val missing = (stored - known.keys).map { SmartApp(it, null) }
         (known.values + missing).filterNot { selective && it.id == context.packageName }
             .sortedWith(compareBy<SmartApp> { (it.label ?: it.id).lowercase() }.thenBy { it.id })
@@ -198,7 +200,8 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
     val matches = remember(apps, query, onlySelected, draft) {
         val search = query.trim()
         apps.filter { app ->
-            val selected = if (selective) app.id in draft.selectedApps else app.id in draft.vpnApps || app.id in draft.directApps
+            val selected = if (selective) app.id in draft.selectedApps else
+                app.id in draft.vpnApps || app.id in draft.directApps || app.id in draft.outsideApps
             (!onlySelected || selected) &&
                 (app.id.contains(search, ignoreCase = true) || app.label?.contains(search, ignoreCase = true) == true)
         }
@@ -206,7 +209,8 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
     fun applyRoute(id: String, route: Int) {
         val vpn = if (route == R.string.hydra_smart_vpn) draft.vpnApps + id else draft.vpnApps - id
         val direct = if (route == R.string.hydra_smart_direct) draft.directApps + id else draft.directApps - id
-        draft = draft.copy(vpnApps = vpn, directApps = direct)
+        val outside = if (route == R.string.hydra_smart_outside) draft.outsideApps + id else draft.outsideApps - id
+        draft = draft.copy(vpnApps = vpn, directApps = direct, outsideApps = outside)
     }
     RoutingPage(stringResource(R.string.hydra_smart_apps), stringResource(android.R.string.cancel), close,
         action = stringResource(R.string.hydra_smart_done), commit = { done(draft) }) {
@@ -228,6 +232,7 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
                 val route = when {
                     app.id in draft.vpnApps -> R.string.hydra_smart_vpn
                     !selective && app.id in draft.directApps -> R.string.hydra_smart_direct
+                    !selective && app.id in draft.outsideApps -> R.string.hydra_smart_outside
                     else -> R.string.hydra_smart_default
                 }
                 var menu by remember { mutableStateOf(false) }
@@ -241,6 +246,8 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
                         Text(app.label ?: app.id, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (app.label != null || !loadFailed) Text(app.label?.let { app.id } ?: stringResource(R.string.hydra_smart_uninstalled),
                             style = MaterialTheme.typography.bodySmall, color = HydraMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (!selective && route == R.string.hydra_smart_outside && !app.canExclude)
+                            Text(stringResource(R.string.hydra_smart_outside_inactive), style = MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.width(8.dp))
                     if (selective) Checkbox(checked = selected, onCheckedChange = null)
@@ -248,8 +255,14 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
                         Text(stringResource(route), color = if (route == R.string.hydra_smart_default) HydraMuted else HydraCyan,
                             style = MaterialTheme.typography.labelLarge)
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            for (option in listOf(R.string.hydra_smart_default, R.string.hydra_smart_vpn, R.string.hydra_smart_direct)) {
-                                DropdownMenuItem(text = { Text(stringResource(option)) }, onClick = { applyRoute(app.id, option); menu = false })
+                            for (option in listOf(R.string.hydra_smart_default, R.string.hydra_smart_vpn, R.string.hydra_smart_direct, R.string.hydra_smart_outside)) {
+                                val available = option != R.string.hydra_smart_outside || app.canExclude
+                                DropdownMenuItem(enabled = available, text = {
+                                    Column {
+                                        Text(stringResource(option))
+                                        if (!available) Text(stringResource(R.string.hydra_smart_outside_unavailable), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }, onClick = { applyRoute(app.id, option); menu = false })
                             }
                         }
                     }

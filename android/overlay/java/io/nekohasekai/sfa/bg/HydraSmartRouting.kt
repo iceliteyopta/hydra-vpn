@@ -9,7 +9,10 @@ data class HydraSmartPolicy(
     val vpnApps: Set<String> = emptySet(),
     val directApps: Set<String> = emptySet(),
     val selectedApps: Set<String> = emptySet(),
-)
+    val outsideApps: Set<String> = emptySet(),
+) {
+    fun androidExclusions(ownPackage: String): Set<String> = outsideApps - vpnApps - directApps - ownPackage
+}
 
 /** Builds a temporary runtime configuration. The user's profile stays on disk in its original form. */
 internal object HydraSmartRouting {
@@ -105,7 +108,10 @@ internal object HydraSmartRouting {
             "route_exclude_address", "route_exclude_address_set", "inet4_route_address", "inet6_route_address",
             "inet4_route_exclude_address", "inet6_route_exclude_address")) tun.remove(field)
         tun.put("dns_mode", "hijack")
-        if (!regional) {
+        if (regional) {
+            val excluded = policy.androidExclusions(ownPackage)
+            if (excluded.isNotEmpty()) tun.put("exclude_package", JSONArray(excluded.sorted()))
+        } else {
             // An empty Android allowlist captures every app. Hydra's own UID is always present.
             tun.put("include_package", JSONArray((policy.selectedApps + ownPackage).sorted()))
         }
