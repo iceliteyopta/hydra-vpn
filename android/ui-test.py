@@ -320,11 +320,12 @@ def check_app_discovery():
         wait_for(lambda node: node.get("package") == PACKAGE and
                  re.fullmatch(rf"Found \d+ · Selected {count}", node.get("text", "")))
 
-    # Clear the verified .com hosts used by the preceding test. Those plus a .ru
-    # host would intentionally be an ambiguous match, ineligible for bulk selection.
-    adb("uninstall", NEUTRAL)
-    adb("install", "-t", os.environ["HYDRA_REPLACEMENT_PROBE"])
+    # Reset just the domain states from the previous test. Reinstalling also schedules
+    # Android's network verifier, which can overwrite the injected state mid-scan.
+    adb("shell", "pm", "set-app-links", "--package", NEUTRAL, "0", "all")
     verify_app_hosts(host)
+    states = adb("shell", "pm", "get-app-links", NEUTRAL)
+    assert re.findall(r"^\s*([^:\s]+): verified\s*$", states, flags=re.MULTILINE) == [host], states
     tap(label("Settings"))
     tap(scroll_to("Routing"))
     tap(scroll_to("Find Russian apps"))
