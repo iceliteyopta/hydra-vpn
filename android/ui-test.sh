@@ -73,8 +73,8 @@ adb shell settings put global mobile_data_always_on 1
 adb shell svc data enable
 adb shell svc wifi enable
 adb shell cmd wifi connect-network AndroidWifi open
-curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2506/Hydra-Mobile.apk -o previous.apk
-echo '43d59f1ead8e6ba95daf2172971188b042bbb3a7e7a28ef387323c086c24c3e9  previous.apk' | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2507/Hydra-Mobile.apk -o previous.apk
+echo 'b05661a6abad0c8584276f9b16ab600028e5a28359014148392d499f6bf973ba  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then

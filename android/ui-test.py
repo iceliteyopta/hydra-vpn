@@ -100,13 +100,15 @@ def scroll_to(text, *, within_row=False):
     return wait_for(matches)
 
 def check_diagnostics_and_tile():
-    tap(scroll_to("Connection diagnostics"))
+    tap(label("Others"))
+    tap(label("Connection diagnostics"))
     label("Copy report")
     tap(label("Copy report"))
     tap(label("Close"))
     label("Connected")
     # The system, rather than the app, owns tile installation and the user's confirmation.
-    tap(scroll_to("Add Quick Settings tile"))
+    tap(label("Others"))
+    tap(label("Add Quick Settings tile"))
     confirm = wait_for(lambda n: n.get("package") == "com.android.systemui" and
                        n.get("text", "").strip().lower() in {"add", "add tile"})
     tap(confirm)
@@ -148,8 +150,8 @@ def set_field(value):
         raise RuntimeError(f"Android UI text action failed: {result}")
 
 
-def import_link(uri):
-    tap(label("Enter Hysteria2 link"))
+def import_link(uri, old=False):
+    tap(label("Enter Hysteria2 link" if old else "Add Profile"))
     set_field(uri)
     tap(label("Save profile"))
 
@@ -545,11 +547,11 @@ def check_network_handover():
 
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
 label("Hydra")
-import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
+import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest", old=True)
 label("HydraTest")
-# Save a real 2.5.6 direct rule. The regional test checks its count after the upgrade.
-set_routing_mode("Profile rules", "Russian services", [("Hydra route probe", "Direct")])
-set_routing_mode("Russian services", "Profile rules")
+# Save a real 2.5.7 direct rule. The regional test checks its count after the upgrade.
+set_routing_mode("Profile rules", "Hydra rules", [("Hydra route probe", "Direct")])
+set_routing_mode("Hydra rules", "Profile rules")
 # Update in place with a real saved profile. Android verifies the signing lineage.
 apk, = Path("input").glob("*.apk")
 version = dict(line.split("=", 1) for line in Path("android/version.properties").read_text().splitlines())
@@ -561,7 +563,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2506, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2507, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()
@@ -581,6 +583,52 @@ check_network_handover()
 check_diagnostics_and_tile()
 tap(label("Disconnect"))
 label("Disconnected")
+
+# Create a normal 3x-ui subscription, rotate its Hysteria2 password, and prove that
+# the saved profile uses the refreshed value after a cold start. No user links in CI.
+class Subscription(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/subscription/test":
+            return self.send_error(404)
+        key = self.server.password
+        body = base64.b64encode(f"hysteria2://{key}@10.0.2.2:8443?insecure=1&alpn=h3&fp=chrome&security=tls#Test".encode())
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        self.server.fetched.set()
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Subscription) as feed_server:
+    feed_server.password = "outdated"
+    feed_server.fetched = threading.Event()
+    threading.Thread(target=feed_server.serve_forever, daemon=True).start()
+    tap(label("Add Profile"))
+    label("Scan QR code")
+    with open("hydra-android-add.png", "wb") as screenshot:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
+    set_field(f"http://10.0.2.2:{feed_server.server_port}/subscription/test#HydraFeed")
+    tap(label("Save profile"))
+    label("HydraFeed")
+    assert feed_server.fetched.wait(5)
+    feed_server.fetched.clear()
+    feed_server.password = "hydratest"
+    tap(label("Update profile"))
+    assert feed_server.fetched.wait(20), "No refresh request"
+    label("Update profile")
+    with open("hydra-android-subscription.png", "wb") as screenshot:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
+    feed_server.shutdown()
+
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
+label("HydraFeed")
+tap(label("Connect"))
+label("Connected")
+expect_path("primary-fixture", timeout=30)
+tap(label("Disconnect"))
+label("Disconnected")
+print("3x-ui subscription created, refreshed, persisted and used for traffic", flush=True)
 
 # Exercise the candidate’s own Kotlin and native importer after proving the saved profile works.
 import_link("HY2://hydratest@10.0.2.2:8443?insecure=1#HydraNew")
@@ -695,6 +743,7 @@ fixture.write_text(json.dumps(multi), encoding="utf-8-sig")
 adb("push", str(fixture), "/sdcard/Download/" + fixture.name)
 adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
     "-d", "file:///sdcard/Download/" + fixture.name)
+tap(label("Add Profile"))
 tap(label("Open profile file"))
 picker = wait_for(lambda n: "documentsui" in n.get("package", "") and
                   (n.get("text") == fixture.name or n.get("content-desc") == "Show roots"))

@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -57,20 +56,8 @@ private fun readNetwork(manager: ConnectivityManager): NetworkReading {
 }
 
 @Composable
-fun HydraConnectionTools(status: Status) {
+internal fun HydraDiagnostics(status: Status, onClose: () -> Unit) {
     val context = LocalContext.current
-    var open by rememberSaveable { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = { open = true }, modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.hydra_diag_title))
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            TextButton(onClick = { requestHydraTile(context) }, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.hydra_tile_add))
-            }
-        }
-    }
-    if (!open) return
     val reading by produceState(NetworkReading(), context) {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@produceState
         callbackFlow<Unit> {
@@ -111,7 +98,7 @@ fun HydraConnectionTools(status: Status) {
         stringResource(R.string.hydra_diag_mode) to stringResource(mode),
     )
     AlertDialog(
-        onDismissRequest = { open = false }, shape = GlassDialogShape, containerColor = HydraPanel,
+        onDismissRequest = onClose, shape = GlassDialogShape, containerColor = HydraPanel,
         title = { Text(stringResource(R.string.hydra_diag_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -121,7 +108,7 @@ fun HydraConnectionTools(status: Status) {
                 } }
             }
         },
-        confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.hydra_diag_close)) } },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.hydra_diag_close)) } },
         dismissButton = { TextButton(onClick = {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.hydra_diag_title),
@@ -132,7 +119,7 @@ fun HydraConnectionTools(status: Status) {
 }
 
 @RequiresApi(33)
-private fun requestHydraTile(context: Context) {
+internal fun requestHydraTile(context: Context) {
     fun notify(message: Int) { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
     val manager = context.getSystemService(StatusBarManager::class.java)
     if (manager == null) { notify(R.string.hydra_tile_unavailable); return }

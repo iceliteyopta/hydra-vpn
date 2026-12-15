@@ -49,6 +49,10 @@ jobs:
             android/overlay/java/io/nekohasekai/sfa/compose/screen/settings/HydraReleases.java \
             android/tests/HydraReleasesTest.java
           java -cp "$jar:$RUNNER_TEMP/classes" io.nekohasekai.sfa.compose.screen.settings.HydraReleasesTest
+          config=android/overlay/java/io/nekohasekai/sfa/compose/screen/configuration
+          kotlinc -cp "$jar" "$config/HydraImporter.kt" "$config/HydraSubscription.kt" \
+            android/tests/HydraSubscriptionTest.kt -include-runtime -d "$RUNNER_TEMP/subscriptions.jar"
+          java -cp "$RUNNER_TEMP/subscriptions.jar:$jar" io.nekohasekai.sfa.compose.screen.configuration.HydraSubscriptionTestKt
           android_jar="$ANDROID_HOME/platforms/android-37.1/android.jar"
           kotlinc -cp "$jar:$android_jar" \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraRelays.kt \
@@ -107,6 +111,8 @@ jobs:
         with:
           name: Hydra-Android-test
           path: |
+            hydra-android-add.png
+            hydra-android-subscription.png
             hydra-android-connected.png
             hydra-android-settings.png
             hydra-android-routing.png

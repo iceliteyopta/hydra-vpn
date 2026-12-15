@@ -597,7 +597,8 @@ index 3999e3f..d6221fe 100644
 @@ -1025,7 +973,7 @@ class MainActivity :
                      val serviceRunning =
                          currentServiceStatus == Status.Started || currentServiceStatus == Status.Starting
-                     val showStatusBar = isRemote || serviceRunning || currentServiceStatus == Status.Stopping
+-                    val showStatusBar = isRemote || serviceRunning || currentServiceStatus == Status.Stopping
++                    val showStatusBar = isRemote || (currentRoute != Screen.Dashboard.route && (serviceRunning || currentServiceStatus == Status.Stopping))
 -                    val showStartFab = !isRemote && !serviceRunning && dashboardUiState.selectedProfileId != -1L
 +                    val showStartFab = !isRemote && currentRoute != Screen.Dashboard.route && !serviceRunning && dashboardUiState.selectedProfileId != -1L
                      val bottomOverlayPadding = paddingValues.calculateBottomPadding()
@@ -651,10 +652,9 @@ index 3999e3f..d6221fe 100644
                                      NavigationBarItem(
                                          icon = {
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt
-index 9194b87..0fd1898 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/ProfileImportHandler.kt
-@@ -15,6 +15,11 @@ import java.io.File
+@@ -15,6 +15,11 @@
  import java.util.Date
  
  class ProfileImportHandler(private val context: Context) {
@@ -666,7 +666,7 @@ index 9194b87..0fd1898 100644
      sealed class ImportResult {
          data class Success(val profile: Profile) : ImportResult()
  
-@@ -51,7 +56,8 @@ class ProfileImportHandler(private val context: Context) {
+@@ -51,7 +56,8 @@
              val filename = getFileNameFromUri(uri)
  
              // Try to detect if it's a JSON configuration file
@@ -676,7 +676,7 @@ index 9194b87..0fd1898 100644
              if (isJsonConfiguration(dataString)) {
                  // It's a JSON configuration, import it directly as a local profile
                  return@withContext importJsonConfiguration(dataString, filename)
-@@ -80,7 +86,8 @@ class ProfileImportHandler(private val context: Context) {
+@@ -80,7 +86,8 @@
                      ?: return@withContext UriParseResult.Error(context.getString(R.string.error_empty_file))
  
              val filename = getFileNameFromUri(uri)
@@ -686,27 +686,109 @@ index 9194b87..0fd1898 100644
  
              if (isJsonConfiguration(dataString)) {
                  return@withContext UriParseResult.Success(name = filename)
-@@ -103,6 +110,10 @@ class ProfileImportHandler(private val context: Context) {
+@@ -103,30 +110,12 @@
  
      suspend fun parseQRCode(data: String): QRCodeParseResult = withContext(Dispatchers.IO) {
          try {
+-            // Check if it's a sing-box remote profile import link
+-            if (data.startsWith("sing-box://import-remote-profile")) {
+-                try {
+-                    val profileInfo = Libbox.parseRemoteProfileImportLink(data)
+-                    return@withContext QRCodeParseResult.RemoteProfile(
+-                        name = profileInfo.name,
+-                        host = profileInfo.host,
+-                        url = profileInfo.url,
+-                    )
+-                } catch (e: Exception) {
+-                    return@withContext QRCodeParseResult.Error(
+-                        context.getString(R.string.error_decode_profile, e.message),
+-                    )
+-                }
+-            }
+-
+-            // Check if it's a direct URL
+-            if (data.startsWith("http://") || data.startsWith("https://")) {
+-                val profileName = extractProfileNameFromUrl(data)
+-                return@withContext QRCodeParseResult.RemoteProfile(
+-                    name = profileName,
+-                    host = extractHostFromUrl(data),
+-                    url = data,
+-                )
 +            if (isHydraLink(data)) {
 +                hydraConfig(data)
 +                return@withContext QRCodeParseResult.LocalProfile(Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2")
 +            }
-             // Check if it's a sing-box remote profile import link
-             if (data.startsWith("sing-box://import-remote-profile")) {
-                 try {
-@@ -147,6 +158,9 @@ class ProfileImportHandler(private val context: Context) {
++            HydraSubscription.source(data)?.let { remote ->
++                return@withContext QRCodeParseResult.RemoteProfile(remote.name, remote.host, remote.url)
+             }
+ 
+             // Try to decode as profile content
+@@ -147,23 +136,12 @@
  
      suspend fun importFromQRCode(data: String): ImportResult = withContext(Dispatchers.IO) {
          try {
+-            // Check if it's a sing-box remote profile import link
+-            if (data.startsWith("sing-box://import-remote-profile")) {
+-                try {
+-                    val profileInfo = Libbox.parseRemoteProfileImportLink(data)
+-                    return@withContext importRemoteProfile(profileInfo.name, profileInfo.url)
+-                } catch (e: Exception) {
+-                    return@withContext ImportResult.Error(
+-                        context.getString(R.string.error_decode_profile, e.message),
+-                    )
+-                }
+-            }
+-
+-            // Check if it's a URL or direct profile content
+-            if (data.startsWith("http://") || data.startsWith("https://")) {
+-                // Handle remote profile URL
+-                val profileName = extractProfileNameFromUrl(data)
+-                importRemoteProfile(profileName, data)
 +            if (isHydraLink(data)) {
 +                return@withContext importJsonConfiguration(hydraConfig(data), Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2")
 +            }
-             // Check if it's a sing-box remote profile import link
-             if (data.startsWith("sing-box://import-remote-profile")) {
-                 try {
++            val remote = HydraSubscription.source(data)
++            if (remote != null) {
++                importRemoteProfile(remote.name, remote.url)
+             } else {
+                 // Try to decode as profile content
+                 val content =
+@@ -260,32 +238,18 @@
+                 userOrder = ProfileManager.nextOrder()
+             }
+ 
+-        // Create empty config file for remote profile
++        val content = HydraSubscriptionClient.load(url)
+         val fileID = ProfileManager.nextFileID()
+         val configDirectory = File(context.filesDir, "configs").also { it.mkdirs() }
+         val configFile = File(configDirectory, "$fileID.json")
+-        configFile.writeText("{}")
++        configFile.writeText(content)
+         typedProfile.path = configFile.path
+ 
+         // Create profile in database and select it
+         ProfileManager.create(profile, andSelect = true)
++        io.nekohasekai.sfa.bg.UpdateProfileWork.reconfigureUpdater()
+ 
+         return ImportResult.Success(profile)
+-    }
+-
+-    private fun extractProfileNameFromUrl(url: String): String {
+-        // Extract name from URL or use default
+-        return url.substringAfterLast("/")
+-            .substringBeforeLast(".")
+-            .takeIf { it.isNotEmpty() }
+-            ?: "Remote Profile"
+-    }
+-
+-    private fun extractHostFromUrl(url: String): String = try {
+-        val uri = Uri.parse(url)
+-        uri.host ?: url
+-    } catch (e: Exception) {
+-        url
+     }
+ 
+     private fun getFileNameFromUri(uri: Uri): String {
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt
 index 80d0072..61618d5 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/ClashModeCard.kt
@@ -752,7 +834,6 @@ index 572338b..4d872df 100644
      ) {
          Column(
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
-index 78d08d1..9291c8a 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardScreen.kt
 @@ -1,8 +1,10 @@
@@ -766,8 +847,14 @@ index 78d08d1..9291c8a 100644
  import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.fillMaxSize
  import androidx.compose.foundation.layout.fillMaxWidth
-@@ -65,7 +67,13 @@ fun DashboardScreen(
+@@ -63,9 +65,19 @@
+     val remoteServers by rememberRemoteServers()
+     var showOthersMenu by remember { mutableStateOf(false) }
  
++    var diagnostics by remember { mutableStateOf(false) }
++    val toolsContext = LocalContext.current
++    if (diagnostics) HydraDiagnostics(uiState.serviceStatus) { diagnostics = false }
++
      OverrideTopBar {
          TopAppBar(
 -            title = { Text(stringResource(R.string.title_dashboard)) },
@@ -781,7 +868,26 @@ index 78d08d1..9291c8a 100644
              actions = {
                  Box {
                      IconButton(onClick = { showOthersMenu = true }) {
-@@ -150,9 +158,10 @@ fun DashboardScreen(
+@@ -78,6 +90,18 @@
+                         expanded = showOthersMenu,
+                         onDismissRequest = { showOthersMenu = false },
+                     ) {
++                        if (!isRemote) {
++                            DropdownMenuItem(text = { Text(stringResource(R.string.hydra_diag_title)) }, onClick = {
++                                showOthersMenu = false
++                                diagnostics = true
++                            })
++                            if (android.os.Build.VERSION.SDK_INT >= 33) {
++                                DropdownMenuItem(text = { Text(stringResource(R.string.hydra_tile_add)) }, onClick = {
++                                    showOthersMenu = false
++                                    requestHydraTile(toolsContext)
++                                })
++                            }
++                        }
+                         DropdownMenuItem(
+                             text = { Text(stringResource(R.string.dashboard_items)) },
+                             leadingIcon = {
+@@ -150,9 +174,10 @@
                  .fillMaxSize()
                  .padding(scaffoldPadding)
                  .padding(horizontal = 16.dp),
@@ -789,11 +895,20 @@ index 78d08d1..9291c8a 100644
 +            verticalArrangement = Arrangement.spacedBy(12.dp),
              contentPadding = PaddingValues(bottom = bottomPadding),
          ) {
-+            if (!isRemote) item { HydraHome(uiState, viewModel::toggleService, viewModel::selectProfile) }
++            if (!isRemote) item { HydraHome(uiState, viewModel, onOpenNewProfile) }
              // Dynamic dashboard cards
              // Show cards when service is running OR if it's the Profiles card (always available)
              val serviceRunning = uiState.isStatusVisible
-@@ -187,7 +196,7 @@ fun DashboardScreen(
+@@ -170,7 +195,7 @@
+                                 serviceRunning &&
+                                 isCardAvailableWhenServiceRunning(cardGroup, uiState)
+ 
+-                        cardGroup == CardGroup.Profiles -> true // Profiles card is always available
++                        cardGroup == CardGroup.Profiles -> false // Managed in HydraHome, even when disconnected
+                         else -> serviceRunning && isCardAvailableWhenServiceRunning(cardGroup, uiState)
+                     }
+                 }.toSet()
+@@ -187,7 +212,7 @@
                      // Render two half-width cards in a row
                      Row(
                          modifier = Modifier.fillMaxWidth(),
@@ -1362,3 +1477,167 @@ index fa39ea9..1bcf09a 100644
      override suspend fun verifySilentInstallMethod(method: String): Boolean {
          return when (method) {
              "PACKAGE_INSTALLER" -> {
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/qrscan/QRScanViewModel.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/qrscan/QRScanViewModel.kt
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/qrscan/QRScanViewModel.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/qrscan/QRScanViewModel.kt
+@@ -13,7 +13,10 @@
+ import androidx.core.content.ContextCompat
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.LifecycleOwner
++import io.nekohasekai.sfa.compose.screen.configuration.HydraImporter
++import io.nekohasekai.sfa.compose.screen.configuration.HydraSubscription
+ import io.nekohasekai.libbox.Libbox
++import io.nekohasekai.sfa.R
+ import io.nekohasekai.sfa.qrs.QRSDecoder
+ import io.nekohasekai.sfa.qrs.readIntLE
+ import io.nekohasekai.sfa.vendor.Vendor
+@@ -107,7 +110,6 @@
+     }
+ 
+     private fun handleScanSuccess(rawValue: String) {
+-        Log.d(TAG, "Scanned: ${rawValue.take(100)}...")
+         val qrsPayload = extractQRSPayload(rawValue)
+         Log.d(TAG, "extractQRSPayload result: ${qrsPayload?.size ?: "null"}")
+         if (qrsPayload != null) {
+@@ -377,23 +379,13 @@
+         }
+     }
+ 
+-    private fun processQRCode(value: String): Boolean {
+-        try {
+-            val uri = Uri.parse(value)
+-            if (uri.scheme != "sing-box" || uri.host != "import-remote-profile") {
+-                _uiState.update { it.copy(errorMessage = "Not a valid sing-box remote profile URI") }
+-                imageAnalysis?.setAnalyzer(analysisExecutor, imageAnalyzer!!)
+-                return false
+-            }
+-            Libbox.parseRemoteProfileImportLink(uri.toString())
+-            _uiState.update { it.copy(result = QRScanResult.RemoteProfile(uri)) }
+-            return true
+-        } catch (e: Exception) {
+-            if (showingError.compareAndSet(false, true)) {
+-                _uiState.update { it.copy(errorMessage = e.message) }
+-            }
+-        }
+-        return false
++    private fun processQRCode(value: String) {
++        val text = value.trim().removePrefix("\uFEFF").trim()
++        if (HydraImporter.isShareLink(text) || HydraSubscription.source(text) != null) {
++            _uiState.update { it.copy(result = QRScanResult.RemoteProfile(Uri.parse(text))) }
++        } else if (showingError.compareAndSet(false, true)) {
++            _uiState.update { it.copy(errorMessage = getApplication<Application>().getString(R.string.hydra_invalid_subscription)) }
++        }
+     }
+ 
+     override fun onCleared() {
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/NewProfileViewModel.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/NewProfileViewModel.kt
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/NewProfileViewModel.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/NewProfileViewModel.kt
+@@ -283,7 +283,8 @@
+         val typedProfile =
+             TypedProfile().apply {
+                 type = TypedProfile.Type.Remote
+-                remoteURL = state.remoteUrl
++                remoteURL = HydraSubscription.source(state.remoteUrl)?.url
++                    ?: error(context.getString(R.string.hydra_invalid_subscription))
+                 autoUpdate = state.autoUpdate
+                 autoUpdateInterval = state.autoUpdateInterval
+                 lastUpdated = Date()
+@@ -299,12 +300,7 @@
+         val configFile = File(configDirectory, "$fileID.json")
+         typedProfile.path = configFile.path
+ 
+-        // Fetch initial config - this MUST succeed for remote profiles
+-        val content = HTTPClient().use { it.getString(state.remoteUrl) }
+-        Libbox.checkConfig(content)
+-        val configContent = content
+-
+-        configFile.writeText(configContent)
++        configFile.writeText(HydraSubscriptionClient.load(typedProfile.remoteURL))
+ 
+         // Create profile in database and select it
+         ProfileManager.create(profile, andSelect = true)
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/UpdateProfileWork.kt b/app/src/main/java/io/nekohasekai/sfa/bg/UpdateProfileWork.kt
+--- a/app/src/main/java/io/nekohasekai/sfa/bg/UpdateProfileWork.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bg/UpdateProfileWork.kt
+@@ -13,7 +13,7 @@
+ import io.nekohasekai.sfa.database.ProfileManager
+ import io.nekohasekai.sfa.database.Settings
+ import io.nekohasekai.sfa.database.TypedProfile
+-import io.nekohasekai.sfa.utils.HTTPClient
++import io.nekohasekai.sfa.compose.screen.configuration.HydraSubscriptionClient
+ import java.io.File
+ import java.util.Date
+ import java.util.concurrent.TimeUnit
+@@ -75,11 +75,7 @@
+                     continue
+                 }
+                 try {
+-                    val content = HTTPClient().use { it.getString(profile.typed.remoteURL) }
+-                    Libbox.checkConfig(content)
+-                    val file = File(profile.typed.path)
+-                    if (file.readText() != content) {
+-                        File(profile.typed.path).writeText(content)
++                    if (HydraSubscriptionClient.refresh(profile.typed.remoteURL, File(profile.typed.path))) {
+                         if (profile.id == selectedProfile) {
+                             selectedProfileUpdated = true
+                         }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
+@@ -15,7 +15,7 @@
+ import io.nekohasekai.sfa.utils.AppLifecycleObserver
+ import io.nekohasekai.sfa.utils.CommandClient
+ import io.nekohasekai.sfa.utils.CommandTarget
+-import io.nekohasekai.sfa.utils.HTTPClient
++import io.nekohasekai.sfa.compose.screen.configuration.HydraSubscriptionClient
+ import io.nekohasekai.sfa.utils.RemoteControlManager
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+@@ -350,17 +350,7 @@
+             }
+ 
+             try {
+-                // Fetch remote config
+-                val content = HTTPClient().use { it.getString(profile.typed.remoteURL) }
+-                Libbox.checkConfig(content)
+-
+-                // Check if content changed
+-                val file = File(profile.typed.path)
+-                var contentChanged = false
+-                if (!file.exists() || file.readText() != content) {
+-                    file.writeText(content)
+-                    contentChanged = true
+-                }
++                val contentChanged = HydraSubscriptionClient.refresh(profile.typed.remoteURL, File(profile.typed.path))
+ 
+                 // Update last updated time
+                 profile.typed.lastUpdated = Date()
+diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/profile/EditProfileViewModel.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/profile/EditProfileViewModel.kt
+--- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/profile/EditProfileViewModel.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/profile/EditProfileViewModel.kt
+@@ -13,7 +13,7 @@
+ import io.nekohasekai.sfa.database.ProfileManager
+ import io.nekohasekai.sfa.database.Settings
+ import io.nekohasekai.sfa.database.TypedProfile
+-import io.nekohasekai.sfa.utils.HTTPClient
++import io.nekohasekai.sfa.compose.screen.configuration.HydraSubscriptionClient
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+@@ -254,14 +254,7 @@
+             try {
+                 var selectedProfileUpdated = false
+ 
+-                // Fetch remote config
+-                val content = HTTPClient().use { it.getString(profile.typed.remoteURL) }
+-                Libbox.checkConfig(content)
+-
+-                // Check if content changed
+-                val file = File(profile.typed.path)
+-                if (!file.exists() || file.readText() != content) {
+-                    file.writeText(content)
++                if (HydraSubscriptionClient.refresh(profile.typed.remoteURL, File(profile.typed.path))) {
+                     if (profile.id == Settings.selectedProfile) {
+                         selectedProfileUpdated = true
+                     }

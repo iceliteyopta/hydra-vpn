@@ -19,7 +19,14 @@
     <string name="hydra_connect">Connect</string>
     <string name="hydra_disconnect">Disconnect</string>
     <string name="hydra_empty">Add a VPN profile to connect.</string>
-    <string name="hydra_link">Enter Hysteria2 link</string>
+    <string name="hydra_link">Link or subscription</string>
+    <string name="hydra_welcome">Ready to connect</string>
+    <string name="hydra_subscription">Subscription</string>
+    <string name="hydra_refreshed">Profile updated</string>
+    <string name="hydra_sub_host">%1$s · Updates hourly</string>
+    <string name="hydra_invalid_subscription">Enter a subscription URL or Hysteria2 link.</string>
+    <string name="hydra_download_failed">Could not download the subscription. Check the link and connection.</string>
+    <string name="hydra_subscription_format">Expected a sing-box profile or a subscription containing Hysteria2 links.</string>
     <string name="hydra_file">Open profile file</string>
     <string name="hydra_add">Save profile</string>
     <string name="hydra_remote">Edit a local copy of this subscription.</string>
