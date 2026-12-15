@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit
 private fun payload(version: Long, vararg domains: String) = JSONObject().put("schema", 1).put("version", version)
     .put("domains", JSONArray(domains.toList())).toString().toByteArray()
 
+private fun appPayload(version: Long, vararg apps: String) = JSONObject().put("schema", 1).put("version", version)
+    .put("packages", JSONArray(apps.toList())).toString().toByteArray()
+
 private fun sign(bytes: ByteArray, pair: KeyPair): ByteArray {
     val signature = Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(bytes); sign() }
     val base64 = Base64.getEncoder()
@@ -73,7 +76,7 @@ fun main(args: Array<String>) {
     val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     val publicKey = pair.public.encoded
     val base = sign(payload(10, "bank.ru"), pair)
-    check(verifyCatalog(base, publicKey).domains == listOf("bank.ru"))
+    check(verifyCatalog(base, publicKey).entries == listOf("bank.ru"))
     val corrupted = JSONObject(base.toString(Charsets.UTF_8)).put("payload", Base64.getEncoder().encodeToString(payload(999, "catalog.ru")))
     check(runCatching { verifyCatalog(corrupted.toString().toByteArray(), publicKey) }.isFailure)
     for (domains in listOf(emptyList(), listOf("UPPER.ru"), listOf("127.0.0.1"), listOf("host.internal"),
@@ -87,6 +90,29 @@ fun main(args: Array<String>) {
 
     val directory = Files.createTempDirectory("catalog-test-").toFile()
     try {
+        val seed = "# Seed\napp.Bank  # card\nru.maps\n".toByteArray()
+        val apps = HydraCatalogStore(directory, publicKey, seed, CatalogKind.APPS)
+        check(apps.current().entries == listOf("app.Bank", "ru.maps"))
+        val updated = sign(appPayload(5, "ru.maps", "com.other.project"), pair)
+        check(apps.refresh(false, 5_000) { updated } == CatalogRefresh.UPDATED)
+        check(apps.refresh(false, 6_000) { error("Repeated app download") } == CatalogRefresh.NOT_DUE)
+        check(apps.refresh(false, 5_000 + 86_400_000L) { updated } == CatalogRefresh.UNCHANGED)
+        check(runCatching { verifyCatalog(updated, publicKey) }.isFailure)
+        for (invalid in listOf(base, sign(appPayload(4, "ru.maps"), pair),
+            sign(appPayload(5, "ru.conflict"), pair), sign(appPayload(7, "fake.app"), KeyPairGenerator
+                .getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()))) {
+            check(runCatching { apps.refresh(true, 7_000) { invalid } }.isFailure)
+        }
+        for (bad in listOf("", "ru.*", "not a package", "com.android.systemui", "android.os",
+                "io.github.iceliteyopta.hydra.vpn", "bad..name", "a." + "a".repeat(254))) {
+            check(runCatching { verifyCatalog(sign(appPayload(6, bad), pair), publicKey, CatalogKind.APPS) }.isFailure)
+        }
+        check(runCatching { apps.refresh(true, 8_000) { throw IOException("offline") } }.isFailure)
+        val resumed = HydraCatalogStore(directory, publicKey, seed, CatalogKind.APPS)
+        check(resumed.current().entries == listOf("ru.maps", "com.other.project"))
+        check(resumed.refresh(true, 9_000) { sign(appPayload(6, "ru.maps"), pair) } == CatalogRefresh.UPDATED)
+        check(apps.current().entries == listOf("ru.maps"))
+        println("App catalog seed, refresh, removals, isolation, bad signatures and offline behavior passed")
         testProcessLock(File(directory, "cross-process"), publicKey, base, pair)
         val store = HydraCatalogStore(directory, publicKey, base)
         val secondProcess = HydraCatalogStore(directory, publicKey, base)
@@ -97,7 +123,7 @@ fun main(args: Array<String>) {
         check(secondProcess.refresh(true, 3_000) { sign(payload(11, "new.bank.ru"), pair) } == CatalogRefresh.UNCHANGED)
         for (invalid in listOf(base, sign(payload(11, "changed.ru"), pair), corrupted.toString().toByteArray())) {
             check(runCatching { store.refresh(true, 4_000) { invalid } }.isFailure)
-            check(store.current().domains == listOf("new.bank.ru"))
+            check(store.current().entries == listOf("new.bank.ru"))
         }
         check(runCatching { store.refresh(true, 5_000) { throw IOException("offline") } }.isFailure)
         check(store.refresh(false, 5_001) { error("should back off") } == CatalogRefresh.NOT_DUE)
@@ -119,7 +145,7 @@ fun main(args: Array<String>) {
         check(upgradedApp.current().version == 14L)
         check(runCatching { upgradedApp.refresh(true, 11_000) { v11 } }.isFailure)
         File(directory, "hydra-domain-catalog.json").writeText("broken")
-        check(upgradedApp.current().domains == listOf("bundled.ru"))
+        check(upgradedApp.current().entries == listOf("bundled.ru"))
         check(runCatching { store.refresh(true, 12_000) { v11 } }.isFailure)
         check(store.refresh(true, 12_001) { sign(payload(13, "later.ru"), pair) } == CatalogRefresh.UPDATED)
     } finally { directory.deleteRecursively() }
@@ -131,8 +157,11 @@ fun main(args: Array<String>) {
         val sandbox = Files.createTempDirectory("published-catalog-").toFile()
         try {
             val realStore = HydraCatalogStore(sandbox, key, shipped)
+            val seedApps = HydraCatalogStore(sandbox, key, File(dir, "apps.txt").readBytes(), CatalogKind.APPS)
+            check("ru.rzd.pass" in seedApps.current().entries)
+            println("Checked ${seedApps.current().entries.size} bundled app IDs")
             val published = realStore.current()
-            println("Verified bundled domain catalog ${published.version}, ${published.domains.size} hosts")
+            println("Verified bundled domain catalog ${published.version}, ${published.entries.size} hosts")
             args.getOrNull(1)?.let { remote ->
                 val downloaded = File(remote).inputStream().use { it.readCatalogBytes() }
                 val signed = verifyCatalog(downloaded, key)
@@ -140,7 +169,7 @@ fun main(args: Array<String>) {
                 check(result == CatalogRefresh.UNCHANGED || result == CatalogRefresh.UPDATED)
                 val reopened = HydraCatalogStore(sandbox, key, shipped).current()
                 check(reopened.version == signed.version && reopened.digest.contentEquals(signed.digest))
-                println("Verified distribution catalog ${signed.version}, ${signed.domains.size} hosts; $result")
+                println("Verified distribution catalog ${signed.version}, ${signed.entries.size} hosts; $result")
             }
         } finally { sandbox.deleteRecursively() }
     }

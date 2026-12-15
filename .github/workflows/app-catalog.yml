@@ -1,0 +1,47 @@
+name: Publish Hydra Android app catalog
+on:
+  push:
+    branches: [rust-android-port]
+    paths:
+      - 'android/overlay/assets/hydra-routing/apps.txt'
+      - 'android/catalog/sign_catalog.py'
+      - '.github/workflows/app-catalog.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-hydra-routing-catalog
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: rust-android-port
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          ref: hydra-routing-data
+          path: feed
+      - name: Sign the reviewed package IDs
+        env:
+          SIGNING_KEY: ${{ secrets.HYDRA_CATALOG_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/catalog-key.XXXXXX")
+          trap 'rm -- "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          assets=source/android/overlay/assets/hydra-routing
+          python3 source/android/catalog/sign_catalog.py --apps "$assets/apps.txt" \
+            --version "$(date +%s)" --public-key "$assets/catalog-public-key.der" \
+            --private-key "$key" --output feed/apps-v1.json
+      - name: Update the app catalog only
+        working-directory: feed
+        run: |
+          git add -- apps-v1.json
+          if git diff --cached --quiet -- apps-v1.json; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update Hydra Android app catalog'
+          git push origin HEAD:refs/heads/hydra-routing-data

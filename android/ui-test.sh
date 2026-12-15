@@ -22,6 +22,7 @@ install_probe() {
                 <data android:host="two.hydra-dal.example.com"/>
                 <data android:host="new.hydra-dal.example.com"/>
                 <data android:host="user.hydra-dal.example.com"/>
+                <data android:host="scan.hydra-fixture.example.ru"/>
                 <data android:host="hydra-dal-ci.github.io"/>
             </intent-filter>'
     fi
@@ -73,8 +74,8 @@ adb shell settings put global mobile_data_always_on 1
 adb shell svc data enable
 adb shell svc wifi enable
 adb shell cmd wifi connect-network AndroidWifi open
-curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2507/Hydra-Mobile.apk -o previous.apk
-echo 'b05661a6abad0c8584276f9b16ab600028e5a28359014148392d499f6bf973ba  previous.apk' | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2508/Hydra-Mobile.apk -o previous.apk
+echo '0fb8a816497583fab4ea910ff0f50f1397ec1299893f4f28bfe0288c6edb9058  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then

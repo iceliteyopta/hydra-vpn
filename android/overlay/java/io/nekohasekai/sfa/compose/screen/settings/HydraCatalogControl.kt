@@ -55,7 +55,7 @@ internal fun HydraCatalogControl(autoRefresh: Boolean) {
                 val catalog = current
                 if (catalog != null) {
                     val date = DateFormat.getMediumDateFormat(context).format(Date(catalog.version * 1000))
-                    Text(stringResource(R.string.hydra_catalog_version, date, catalog.domains.size),
+                    Text(stringResource(R.string.hydra_catalog_version, date, catalog.entries.size),
                         color = HydraMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 if (message != null) Text(stringResource(message), color = HydraMuted, style = MaterialTheme.typography.bodySmall)

@@ -1,5 +1,6 @@
 import android.content.pm.verify.domain.DomainVerificationUserState
 import io.nekohasekai.sfa.bg.HydraVerifiedApps
+import io.nekohasekai.sfa.bg.HydraVerifiedApps.Signal
 
 // Model the entry cursor used by Android ArrayMap, which the JVM SDK stub cannot execute.
 private fun cursorMap(source: Map<String, Int>): Map<String, Int> = object : AbstractMap<String, Int>() {
@@ -37,6 +38,32 @@ fun main() {
         check(HydraVerifiedApps.exactHost(it) == null) { "Accepted ineligible domain $it" }
     }
     check(HydraVerifiedApps.exactHost("shop.Example.co.uk") == "shop.example.co.uk")
+
+    val regional = mapOf("Bank.Example.RU." to verified, "fake.ru.attacker.com" to verified,
+        "ignored.ru" to selected, "unverified.ru" to none, "shop.xn--p1ai" to verified,
+        "www.catalog.com" to verified, "catalog.com" to verified)
+    val regionalHosts = HydraVerifiedApps.verifiedHosts(cursorMap(regional))
+    check(HydraVerifiedApps.regionalHost(regionalHosts, emptySet()) == "bank.example.ru")
+    check(HydraVerifiedApps.regionalHost(regionalHosts - "bank.example.ru", emptySet()) == "shop.xn--p1ai")
+    val nonRegional = regionalHosts - setOf("bank.example.ru", "shop.xn--p1ai")
+    check(HydraVerifiedApps.regionalHost(nonRegional, emptySet()) == null)
+    check(HydraVerifiedApps.regionalHost(nonRegional, setOf("catalog.com")) == "catalog.com")
+    check(HydraVerifiedApps.regionalHost(nonRegional - "catalog.com", setOf("catalog.com")) == null)
+    println("Verified discovery by Android-verified .ru, .рф and exact catalog hosts only.")
+    fun reason(id: String, label: String = "Neutral", installer: String? = null,
+               states: Map<String, Int> = emptyMap()) =
+        HydraVerifiedApps.reason(id, label, setOf("ru.rzd.pass"), emptySet(), states, installer).signal
+    check(reason("ru.rzd.pass") == Signal.LISTED)
+    check(reason("ru.rzd.pass.control") == Signal.PACKAGE)
+    check(reason("com.control.ru") == Signal.PACKAGE)
+    check(reason("com.rustudio.app") == Signal.OTHER)
+    check(reason("com.local", installer = "ru.vk.store") == Signal.RUSTORE)
+    check(reason("com.local", installer = "ru.vk.store.fake") == Signal.OTHER)
+    check(reason("com.local", label = "Доставка") == Signal.CYRILLIC)
+    check(reason("com.local", states = mapOf("service.ru" to none)) == Signal.DECLARED)
+    check(reason("com.local", states = mapOf("service.ru" to verified)) == Signal.VERIFIED)
+    check(reason("com.local", states = mapOf("service.ru.example.org" to verified)) == Signal.OTHER)
+    println("Discovery hints, lookalikes and unclassified manual choices passed")
 
     val a = byteArrayOf(1, 2)
     val b = byteArrayOf(3, 4)

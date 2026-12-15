@@ -16,7 +16,11 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-internal data class VerifiedCatalog(val version: Long, val domains: List<String>, val digest: ByteArray)
+internal data class VerifiedCatalog(val version: Long, val entries: List<String>, val digest: ByteArray)
+internal enum class CatalogKind(val field: String, val filename: String, val cache: String) {
+    DOMAINS("domains", "catalog-v1.json", "hydra-domain-catalog"),
+    APPS("packages", "apps-v1.json", "hydra-app-catalog"),
+}
 internal enum class CatalogRefresh { NOT_DUE, IN_PROGRESS, UNCHANGED, UPDATED, FAILED }
 
 internal const val catalogEnvelopeLimit = 2 * 1024 * 1024
@@ -52,8 +56,20 @@ private fun isCatalogHost(value: String): Boolean {
         publicTld.matches(labels.last()) && labels.last() !in reservedTlds
 }
 
+private val packageId = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+private fun validPackage(id: String) = id.length <= 255 && packageId.matches(id) &&
+    !id.startsWith("com.android.") && !id.startsWith("android.") && id != "io.github.iceliteyopta.hydra.vpn"
+
+// Only the APK-embedded seed uses this format. Downloads must be signed envelopes.
+private fun bundledApps(text: ByteArray): VerifiedCatalog {
+    val ids = text.decodeToString(throwOnInvalidSequence = true).lineSequence()
+        .map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }.toList()
+    require(ids.size in 1..20000 && ids.all(::validPackage) && ids.toSet().size == ids.size)
+    return VerifiedCatalog(0, ids, MessageDigest.getInstance("SHA-256").digest(text))
+}
+
 @OptIn(ExperimentalEncodingApi::class)
-internal fun verifyCatalog(envelope: ByteArray, publicKey: ByteArray): VerifiedCatalog {
+internal fun verifyCatalog(envelope: ByteArray, publicKey: ByteArray, kind: CatalogKind = CatalogKind.DOMAINS): VerifiedCatalog {
     require(envelope.size <= catalogEnvelopeLimit)
     val json = parseObject(envelope)
     require(json.length() == 2)
@@ -73,12 +89,14 @@ internal fun verifyCatalog(envelope: ByteArray, publicKey: ByteArray): VerifiedC
         else -> error("Invalid catalog version")
     }
     require(version > 0)
-    val domains = body.getJSONArray("domains")
-    require(domains.length() in 1..20_000)
+    // The field name is signed, preventing cross-use of a valid domain feed as a package list.
+    val entries = body.getJSONArray(kind.field)
+    require(entries.length() in 1..20_000)
     val unique = linkedSetOf<String>()
-    for (i in 0 until domains.length()) {
-        val domain = domains.get(i) as String
-        require(isCatalogHost(domain) && unique.add(domain)) { "Invalid catalog hostname" }
+    for (i in 0 until entries.length()) {
+        val entry = entries.get(i) as String
+        val valid = if (kind == CatalogKind.APPS) validPackage(entry) else isCatalogHost(entry)
+        require(valid && unique.add(entry)) { "Invalid catalog entry" }
     }
     return VerifiedCatalog(version, unique.toList(), MessageDigest.getInstance("SHA-256").digest(payload))
 }
@@ -87,15 +105,17 @@ internal class HydraCatalogStore(
     directory: File,
     private val publicKey: ByteArray,
     private val builtin: ByteArray,
+    private val kind: CatalogKind = CatalogKind.DOMAINS,
 ) {
-    private val cached = File(directory, "hydra-domain-catalog.json")
+    private val cached = File(directory, kind.cache + ".json")
     // Do not rename the lock file: processes must always lock the same inode.
-    private val marker = File(directory, "hydra-domain-catalog.lock")
+    private val marker = File(directory, kind.cache + ".lock")
+    private val refreshLock get() = locks.getValue(kind)
 
     fun current(): VerifiedCatalog {
-        val base = verifyCatalog(builtin, publicKey)
+        val base = if (kind == CatalogKind.APPS) bundledApps(builtin) else verifyCatalog(builtin, publicKey)
         val local = try {
-            cached.inputStream().use { verifyCatalog(it.readCatalogBytes(), publicKey) }
+            cached.inputStream().use { verifyCatalog(it.readCatalogBytes(), publicKey, kind) }
         } catch (_: Exception) { null }
         return if (local != null && local.version > base.version) local else base
     }
@@ -125,7 +145,7 @@ internal class HydraCatalogStore(
                     mark(false)
                     val previous = current()
                     val bytes = fetch()
-                    val next = verifyCatalog(bytes, publicKey)
+                    val next = verifyCatalog(bytes, publicKey, kind)
                     fun acceptVersion(version: Long, digest: ByteArray) {
                         require(next.version >= version) { "Older catalog" }
                         require(next.version != version || next.digest.contentEquals(digest)) { "Conflicting catalog version" }
@@ -158,5 +178,5 @@ internal class HydraCatalogStore(
         } finally { refreshLock.unlock() }
     }
 
-    private companion object { val refreshLock = ReentrantLock() }
+    private companion object { val locks = CatalogKind.values().associateWith { ReentrantLock() } }
 }

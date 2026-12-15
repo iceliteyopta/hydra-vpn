@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=$(git log -1 --format=%H -- android/build.sh android/version.properties 'android/*.patch' android/overlay 'android/tests/*.kt' android/tests/HydraReleasesTest.java rust .github/workflows/android.yml)
+          sha=$(git log -1 --format=%H -- android/build.sh android/version.properties 'android/*.patch' android/overlay ':(exclude)android/overlay/assets/hydra-routing/apps.txt' 'android/tests/*.kt' android/tests/HydraReleasesTest.java rust .github/workflows/android.yml)
           for attempt in {1..90}; do
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Hydra-Mobile&per_page=100" --jq ".artifacts[] | select(.expired == false and .workflow_run.head_sha == \"$sha\") | .workflow_run.id" | head -1)
             if [[ -n "$id" ]]; then
@@ -67,6 +67,7 @@ jobs:
             hydra-android-connected.png
             hydra-android-settings.png
             hydra-android-routing.png
+            hydra-android-discovery.png
             hydra-android-rules.png
             hydra-android-preset.png
             hydra-android-failure.png

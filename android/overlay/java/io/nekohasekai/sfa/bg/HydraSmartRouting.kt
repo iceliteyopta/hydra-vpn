@@ -17,10 +17,32 @@ data class HydraSmartPolicy(
 ) {
     fun androidExclusions(ownPackage: String): Set<String> = outsideApps - vpnApps - directApps - ownPackage
 
+    internal fun assignedApps(): Set<String> {
+        val explicit = book.rules.filter { it.enabled && it.kind == "package_name" }.flatMap { it.values }.toSet()
+        return vpnApps + directApps + outsideApps + explicit
+    }
+
     fun presetCandidates(): Set<String> {
         if (mode != "ru" || !bypassRussianApps) return emptySet()
-        val explicit = book.rules.filter { it.enabled && it.kind == "package_name" }.flatMap { it.values }.toSet()
-        return russianApps - vpnApps - directApps - outsideApps - explicit
+        return russianApps - assignedApps()
+    }
+
+    internal fun confirmedExclusions(lookup: (String) -> String?): Set<String> {
+        if (mode != "ru" || profileId <= 0 || book.discoveredApps.isEmpty()) return emptySet()
+        val reserved = assignedApps() + presetCandidates()
+        return book.discoveredApps.filter { (id, signer) ->
+            id !in reserved && signer.isNotBlank() && lookup(id) == signer
+        }.keys
+    }
+
+    internal fun withDiscovery(chosen: Map<String, String>, available: Map<String, String>): HydraSmartPolicy {
+        if (profileId <= 0 || chosen == book.discoveredApps) return this
+        // Only a new, still-visible selection can turn on Hydra mode. Reviewing or clearing cannot.
+        val confirmed = chosen.filter { (id, signer) ->
+            signer.isNotBlank() && (signer == book.discoveredApps[id] || signer == available[id])
+        }
+        val added = confirmed.any { (id, signer) -> book.discoveredApps[id] != signer }
+        return copy(mode = if (added) "ru" else mode, book = book.copy(discoveredApps = confirmed))
     }
 
     fun json(): JSONObject = JSONObject().put("mode", mode)

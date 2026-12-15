@@ -39,6 +39,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.nekohasekai.sfa.R
+import io.nekohasekai.sfa.bg.CatalogKind
+import io.nekohasekai.sfa.bg.HydraCatalog
 import io.nekohasekai.sfa.compose.component.qr.QRScanSheet
 import io.nekohasekai.sfa.compose.navigation.NewProfileArgs
 import io.nekohasekai.sfa.compose.screen.configuration.HydraImporter
@@ -84,6 +86,8 @@ internal class HydraImportViewModel : ViewModel() {
 
 @Composable
 fun HydraHome(state: DashboardUiState, dashboard: DashboardViewModel, create: (NewProfileArgs) -> Unit) {
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(appContext) { HydraCatalog.refreshIfDue(appContext, kind = CatalogKind.APPS) }
     val entry = viewModel<HydraImportViewModel>()
     val idle = state.serviceStatus == Status.Stopped
     val active = state.serviceStatus == Status.Started

@@ -56,7 +56,7 @@ from zipfile import ZipFile
 
 with ZipFile(sys.argv[1]) as apk:
     files = set(apk.namelist())
-    for name in ("catalog-v1.json", "catalog-public-key.der"):
+    for name in ("catalog-v1.json", "catalog-public-key.der", "apps.txt"):
         asset = "assets/hydra-routing/" + name
         if apk.read(asset) != (Path("android/overlay") / asset).read_bytes():
             raise SystemExit(f"APK {name} differs from the release source")

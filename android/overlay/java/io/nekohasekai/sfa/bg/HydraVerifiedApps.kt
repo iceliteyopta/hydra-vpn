@@ -53,6 +53,36 @@ internal object HydraVerifiedApps {
         return hosts
     }
 
+    // Input is already restricted to Android-verified, exact, non-shared hosts.
+    internal fun regionalHost(hosts: Set<String>, catalog: Set<String>): String? =
+        hosts.firstOrNull { it.endsWith(".ru") || it.endsWith(".xn--p1ai") || it in catalog }
+
+    // Discovery hints only. These do not grant any routing exceptions.
+    enum class Signal { LISTED, VERIFIED, DECLARED, RUSTORE, PACKAGE, CYRILLIC, OTHER }
+    data class Reason(val signal: Signal, val host: String? = null)
+
+    internal fun reason(id: String, label: String, listed: Set<String>, domains: Set<String>,
+                        states: Map<String, Int>, installer: String?): Reason {
+        if (id in listed) return Reason(Signal.LISTED)
+        regionalHost(verifiedHosts(states), domains)?.let { return Reason(Signal.VERIFIED, it) }
+        val declared = states.keys.mapNotNull { exactHost(it.removePrefix("*.")) }.toSortedSet()
+        regionalHost(declared, domains)?.let { return Reason(Signal.DECLARED, it) }
+        if (installer == "ru.vk.store") return Reason(Signal.RUSTORE)
+        if (id.split('.').any { it == "ru" }) return Reason(Signal.PACKAGE)
+        if (label.count { it in 'А'..'я' || it == 'Ё' || it == 'ё' } >= 3) return Reason(Signal.CYRILLIC)
+        return Reason(Signal.OTHER)
+    }
+
+    @TargetApi(31)
+    internal fun linkStates(context: Context, id: String): Map<String, Int> = try {
+        context.getSystemService(DomainVerificationManager::class.java)
+            ?.getDomainVerificationUserState(id)?.hostToStateMap.orEmpty()
+    } catch (_: PackageManager.NameNotFoundException) {
+        emptyMap()
+    } catch (_: RuntimeException) {
+        emptyMap()
+    }
+
     internal fun signerId(certificates: List<ByteArray>): String? {
         if (certificates.isEmpty() || certificates.any { it.isEmpty() }) return null
         val digest = MessageDigest.getInstance("SHA-256")

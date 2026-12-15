@@ -1,5 +1,15 @@
 # Verified routing catalog
 
+## Android app list
+
+Edit [apps.txt](../overlay/assets/hydra-routing/apps.txt) on `rust-android-port`. Enter one exact, case-sensitive package ID per line. Include the app name and a link to the publisher or store after a `#`. Check the package ID against the linked listing. Remove an entry by deleting its line.
+
+On push, [the app catalog workflow](../../.github/workflows/app-catalog.yml) rejects duplicates and malformed IDs, signs the sorted list, and writes [apps-v1.json](https://raw.githubusercontent.com/iceliteyopta/hydra-vpn/hydra-routing-data/apps-v1.json) only when the IDs change. Editing this list alone does not trigger an APK build.
+
+Starting with 2.5.9, Hydra checks the signed list on opening the dashboard or app discovery when the last successful check is at least 24 hours old. A failed check is retried after an hour of elapsed time on the next visit. Use the refresh button in app discovery to check immediately. The bundled list and the last verified download work offline. Matching runs locally. Only the user's saved choices affect discovery-based exclusions, and removing a listing does not erase those choices.
+
+## Domain list
+
 The APK and independent catalog publisher consume exact DNS names. Source records, including the registered organization, precise website URL and a stable registry reference, are in `evidence.tsv`. An entry covers only the named host. The client receives the signed domain list and the verification key.
 
 ## Building and refreshing

@@ -1,0 +1,337 @@
+# База автопоиска Hydra для Android
+
+# На каждой строке один точный идентификатор пакета с учётом регистра.
+# После знака # можно добавить пояснение и ссылку на источник.
+# Не добавляйте сюда персональные данные, URL подписок или ключи VPN.
+
+# Основные сервисы из Hydra 2.5.8
+com.avito.android  # Авито – путешествия, работа, услуги, авто · https://www.rustore.ru/catalog/app/com.avito.android
+com.idamob.tinkoff.android  # Т-Банк · https://www.rustore.ru/catalog/app/com.idamob.tinkoff.android
+com.vk.im  # VK Мессенджер · https://www.rustore.ru/catalog/app/com.vk.im
+com.vk.vkvideo  # VK Видео · https://www.rustore.ru/catalog/app/com.vk.vkvideo
+com.vkontakte.android  # ВКонтакте · https://www.rustore.ru/catalog/app/com.vkontakte.android
+com.wildberries.ru  # WILDBERRIES · https://www.rustore.ru/catalog/app/com.wildberries.ru
+com.yandex.bank  # Яндекс Пэй · https://www.rustore.ru/catalog/app/com.yandex.bank
+com.yandex.lavka  # Яндекс Лавка · https://www.rustore.ru/catalog/app/com.yandex.lavka
+com.yandex.mobile.drive  # Яндекс Драйв — каршеринг · https://www.rustore.ru/catalog/app/com.yandex.mobile.drive
+ru.alfabank.mobile.android  # Альфа-Банк · https://www.rustore.ru/catalog/app/ru.alfabank.mobile.android
+ru.altarix.mos.pgu  # Госуслуги Москвы · https://www.rustore.ru/catalog/app/ru.altarix.mos.pgu
+ru.beeline.services  # билайн · https://www.rustore.ru/catalog/app/ru.beeline.services
+ru.beru.android  # Яндекс Маркет · https://www.rustore.ru/catalog/app/ru.beru.android
+ru.cian.main  # Циан. Жилье посуточно или на долгий срок · https://www.rustore.ru/catalog/app/ru.cian.main
+ru.dodopizza.app  # Додо Пицца доставка и ресторан · https://www.rustore.ru/catalog/app/ru.dodopizza.app
+ru.domclick.mortgage  # Домклик. Ипотека, недвижимость · https://www.rustore.ru/catalog/app/ru.domclick.mortgage
+ru.dublgis.dgismobile  # 2ГИС · https://www.rustore.ru/catalog/app/ru.dublgis.dgismobile
+ru.fns.lkfl  # Налоги ФЛ · https://www.rustore.ru/catalog/app/ru.fns.lkfl
+ru.foodfox.client  # Яндекс Еда · https://www.rustore.ru/catalog/app/ru.foodfox.client
+ru.gazprombank.android.mobilebank.app  # Газпромбанк · https://www.rustore.ru/catalog/app/ru.gazprombank.android.mobilebank.app
+ru.gosuslugi.auto  # Госуслуги Авто · https://www.rustore.ru/catalog/app/ru.gosuslugi.auto
+ru.gosuslugi.goskey  # Госключ · https://www.rustore.ru/catalog/app/ru.gosuslugi.goskey
+ru.gosuslugi.pos  # Госуслуги Решаем вместе · https://www.rustore.ru/catalog/app/ru.gosuslugi.pos
+ru.gosuslugi.school  # Госуслуги Моя школа · https://www.rustore.ru/catalog/app/ru.gosuslugi.school
+ru.kinopoisk  # Кинопоиск · https://www.rustore.ru/catalog/app/ru.kinopoisk
+ru.lenta.lentochka  # Лента Онлайн — Заказ продуктов · https://www.rustore.ru/catalog/app/ru.lenta.lentochka
+ru.mail.cloud  # Облако Mail · https://www.rustore.ru/catalog/app/ru.mail.cloud
+ru.mail.mailapp  # Mail · https://www.rustore.ru/catalog/app/ru.mail.mailapp
+ru.megafon.mlk  # МегаФон · https://www.rustore.ru/catalog/app/ru.megafon.mlk
+ru.mos.app  # Моя Москва — приложение mos.ru · https://www.rustore.ru/catalog/app/ru.mos.app
+ru.mos.ed  # Электронный дом Москва · https://www.rustore.ru/catalog/app/ru.mos.ed
+ru.mts.mymts  # Мой МТС · https://www.rustore.ru/catalog/app/ru.mts.mymts
+ru.nspk.mirpay  # Mir Pay · https://www.rustore.ru/catalog/app/ru.nspk.mirpay
+ru.nspk.sbpay  # СБПэй · https://www.rustore.ru/catalog/app/ru.nspk.sbpay
+ru.ok.android  # Одноклассники · https://www.rustore.ru/catalog/app/ru.ok.android
+ru.oneme.app  # МАКС · https://www.rustore.ru/catalog/app/ru.oneme.app
+ru.ozon.app.android  # OZON · https://www.rustore.ru/catalog/app/ru.ozon.app.android
+ru.ozon.fintech.finance  # Ozon Банк · https://www.rustore.ru/catalog/app/ru.ozon.fintech.finance
+ru.perekrestok.app  # Перекрёсток доставка продуктов на дом · https://www.rustore.ru/catalog/app/ru.perekrestok.app
+ru.raiffeisennews  # Райффайзен Онлайн Банк Россия · https://www.rustore.ru/catalog/app/ru.raiffeisennews
+ru.rostel  # Госуслуги · https://www.rustore.ru/catalog/app/ru.rostel
+ru.rshb.dbo  # Мобильный банк, Россельхозбанк · https://www.rustore.ru/catalog/app/ru.rshb.dbo
+ru.russianpost.pechkin  # Почта Чат · https://www.rustore.ru/catalog/app/ru.russianpost.pechkin
+ru.rutube.app  # RUTUBE · https://www.rustore.ru/catalog/app/ru.rutube.app
+ru.rzd.pass  # «РЖД Пассажирам» · https://www.rustore.ru/catalog/app/ru.rzd.pass
+ru.sberbank.investor  # СберИнвестиции · https://www.rustore.ru/catalog/app/ru.sberbank.investor
+ru.sberbank.sberkids  # СберKids · https://www.rustore.ru/catalog/app/ru.sberbank.sberkids
+ru.sberbank_sbbol  # СберБизнес · https://www.rustore.ru/catalog/app/ru.sberbank_sbbol
+ru.sberbankmobile  # СберБанк Онлайн · https://www.rustore.ru/catalog/app/ru.sberbankmobile
+ru.sovcomcard.halva.v1  # Халва – Совкомбанк · https://www.rustore.ru/catalog/app/ru.sovcomcard.halva.v1
+ru.tander.magnit  # Магнит · https://www.rustore.ru/catalog/app/ru.tander.magnit
+ru.tele2.mytele2  # t2. Новый уровень · https://www.rustore.ru/catalog/app/ru.tele2.mytele2
+ru.vk.store  # RuStore · https://www.rustore.ru/help/sdk/payments/kotlin-java/faq
+ru.vkusvill  # ВкусВилл · https://www.rustore.ru/catalog/app/ru.vkusvill
+ru.vtb.invest  # ВТБ Мои Инвестиции · https://www.rustore.ru/catalog/app/ru.vtb.invest
+ru.vtb.smb  # Бизнес Платформа ВТБ · https://www.rustore.ru/catalog/app/ru.vtb.smb
+ru.vtb24.mobilebanking.android  # ВТБ Онлайн · https://www.rustore.ru/catalog/app/ru.vtb24.mobilebanking.android
+ru.yandex.disk  # Яндекс Диск · https://www.rustore.ru/catalog/app/ru.yandex.disk
+ru.yandex.mail  # Яндекс Почта · https://www.rustore.ru/catalog/app/ru.yandex.mail
+ru.yandex.metro  # Яндекс Метро · https://www.rustore.ru/catalog/app/ru.yandex.metro
+ru.yandex.mobile.gasstations  # Яндекс Заправки – АЗС на карте · https://www.rustore.ru/catalog/app/ru.yandex.mobile.gasstations
+ru.yandex.music  # Яндекс Музыка, книги, подкасты · https://www.rustore.ru/catalog/app/ru.yandex.music
+ru.yandex.taxi  # Яндекс Go · https://www.rustore.ru/catalog/app/ru.yandex.taxi
+ru.yandex.yandexmaps  # Яндекс Карты и Навигатор · https://www.rustore.ru/catalog/app/ru.yandex.yandexmaps
+ru.yandex.yandexnavi  # Яндекс Навигатор · https://www.rustore.ru/catalog/app/ru.yandex.yandexnavi
+
+# Дополнительные сервисы
+com.apegroup.mcdonaldsrussia  # Вкусно — и точка · https://www.rustore.ru/catalog/app/com.apegroup.mcdonaldsrussia
+com.apteka.sklad  # Аптека Апрель · https://www.rustore.ru/catalog/app/com.apteka.sklad
+com.bank.domrf.v2  # Банк ДОМ.РФ · https://www.rustore.ru/catalog/app/com.bank.domrf.v2
+com.gnivts.selfemployed  # Мой налог · https://www.rustore.ru/catalog/app/com.gnivts.selfemployed
+com.kazanexpress.ke_app  # Магнит Маркет · https://www.rustore.ru/catalog/app/com.kazanexpress.ke_app
+logo.com.mbanking  # ПСБ · https://www.rustore.ru/catalog/app/logo.com.mbanking
+ru.alfadirect.app  # Альфа-Инвестиции · https://www.rustore.ru/catalog/app/ru.alfadirect.app
+ru.dom.nashdom  # Наш Дом — ДОМ.РФ · https://www.rustore.ru/catalog/app/ru.dom.nashdom
+ru.instamart  # Купер · https://www.rustore.ru/catalog/app/ru.instamart
+ru.mosgorpass  # Московский транспорт · https://www.rustore.ru/catalog/app/ru.mosgorpass
+ru.mosmetro.metro  # Метро Москвы · https://www.rustore.ru/catalog/app/ru.mosmetro.metro
+ru.mosparking.appnew  # Парковки России · https://www.rustore.ru/catalog/app/ru.mosparking.appnew
+ru.mts.bank  # МТС Банк 2.0 · https://www.rustore.ru/catalog/app/ru.mts.bank
+ru.mtsbank.dbosme  # МТС Банк Бизнес · https://www.rustore.ru/catalog/app/ru.mtsbank.dbosme
+ru.pyaterochka.app.browser  # Пятёрочка · https://www.rustore.ru/catalog/app/ru.pyaterochka.app.browser
+ru.sbcs.store  # Самокат · https://www.rustore.ru/catalog/app/ru.sbcs.store
+ru.sigma.gisgkh  # Госуслуги Дом · https://www.rustore.ru/catalog/app/ru.sigma.gisgkh
+ru.tinkoff.investing  # Т-Инвестиции · https://www.rustore.ru/catalog/app/ru.tinkoff.investing
+ru.tutu.etrains  # Расписание электричек Туту · https://www.rustore.ru/catalog/app/ru.tutu.etrains
+ru.tutu.tutu_emp  # Туту · https://www.rustore.ru/catalog/app/ru.tutu.tutu_emp
+
+# Госуслуги, налоги и ЖКХ
+com.fls.gosuslugispb  # Госуслуги Санкт-Петербурга · https://www.rustore.ru/catalog/app/com.fls.gosuslugispb
+com.uip.gosuslugi2  # Услуги РТ 2.0 · https://www.rustore.ru/catalog/app/com.uip.gosuslugi2
+io.citizens.security  # МЧС России · https://www.rustore.ru/catalog/app/io.citizens.security
+ru.briscloud  # БРИС ЖКХ · https://www.rustore.ru/catalog/app/ru.briscloud
+ru.crptech.foiv  # Честный знак.Контроль · https://www.rustore.ru/catalog/app/ru.crptech.foiv
+ru.domopult.mosobleirc.android  # МосОблЕИРЦ Онлайн · https://www.rustore.ru/catalog/app/ru.domopult.mosobleirc.android
+ru.fanid  # Госуслуги Карта болельщика · https://www.rustore.ru/catalog/app/ru.fanid
+ru.fns.billchecker.mobile.android  # Проверка чеков ФНС России · https://www.rustore.ru/catalog/app/ru.fns.billchecker.mobile.android
+ru.gnivc.lkip  # Личный кабинет предпринимателя · https://www.rustore.ru/catalog/app/ru.gnivc.lkip
+ru.gosuslugi.culture  # Госуслуги Культура · https://www.rustore.ru/catalog/app/ru.gosuslugi.culture
+ru.gosuslugi.migrant  # ruID · https://www.rustore.ru/catalog/app/ru.gosuslugi.migrant
+ru.interrao.domres.mobile  # ДомРесурс · https://www.rustore.ru/catalog/app/ru.interrao.domres.mobile
+ru.mid.app  # МИД России · https://www.rustore.ru/catalog/app/ru.mid.app
+ru.mos.amina.app  # Амина · https://www.rustore.ru/catalog/app/ru.mos.amina.app
+ru.mos.myid  # Мой id · https://www.rustore.ru/catalog/app/ru.mos.myid
+ru.mos.ourcity  # Наш город · https://www.rustore.ru/catalog/app/ru.mos.ourcity
+ru.mos.polls  # Активный Гражданин · https://www.rustore.ru/catalog/app/ru.mos.polls
+ru.mosreg.uslugi.mobile.beta  # Добродел · https://www.rustore.ru/catalog/app/ru.mosreg.uslugi.mobile.beta
+ru.nskes.paysphera  # Платосфера – оплата ЖКХ · https://www.rustore.ru/catalog/app/ru.nskes.paysphera
+ru.rosreestr.mobile  # Росреестр · https://www.rustore.ru/catalog/app/ru.rosreestr.mobile
+ru.rt.smarthome  # Видеонаблюдение и Умный дом Ростелеком · https://www.rustore.ru/catalog/app/ru.rt.smarthome
+ru.rtlabs.mobile.ebs.gosuslugi.android  # Госуслуги Биометрия · https://www.rustore.ru/catalog/app/ru.rtlabs.mobile.ebs.gosuslugi.android
+ru.tii.lkcomu  # Мой Мосэнергосбыт · https://www.rustore.ru/catalog/app/ru.tii.lkcomu
+
+# Банки, страхование и финансы
+alfa.life.mapp  # АльфаСтрахование-Жизнь · https://www.rustore.ru/catalog/app/alfa.life.mapp
+cb.ibank  # УБРиР Мобильный банк · https://www.rustore.ru/catalog/app/cb.ibank
+com.isimplelab.ibank.solidarnost  # Солидарность Онлайн · https://www.rustore.ru/catalog/app/com.isimplelab.ibank.solidarnost
+com.moex.finuslugi  # Финуслуги. Вклады, займы, инвестиции, кредиты · https://www.rustore.ru/catalog/app/com.moex.finuslugi
+cz.bsc.rc  # Ренессанс Банк · https://www.rustore.ru/catalog/app/cz.bsc.rc
+org.orange.mobile  # Апельсин — сервис лояльности · https://www.rustore.ru/catalog/app/org.orange.mobile
+pro.rocketTech.rocket.rocketapp  # Рокет · https://www.rustore.ru/catalog/app/pro.rocketTech.rocket.rocketapp
+ru.akbars.mobile  # Ак Барс Онлайн · https://www.rustore.ru/catalog/app/ru.akbars.mobile
+ru.alfabank.oavdo.amc  # Альфа-Бизнес · https://www.rustore.ru/catalog/app/ru.alfabank.oavdo.amc
+ru.alfastrah.app  # АльфаСтрахование Мобайл · https://www.rustore.ru/catalog/app/ru.alfastrah.app
+ru.bankuralsib.mb.android  # Уралсиб Онлайн · https://www.rustore.ru/catalog/app/ru.bankuralsib.mb.android
+ru.broker.my  # БКС Мир инвестиций – брокер · https://www.rustore.ru/catalog/app/ru.broker.my
+ru.bspb  # БСПБ · https://www.rustore.ru/catalog/app/ru.bspb
+ru.ftc.faktura.nskbl  # Банк Левобережный BL-Online · https://www.rustore.ru/catalog/app/ru.ftc.faktura.nskbl
+ru.gazprombank.invest  # Газпромбанк Инвестиции — брокер · https://www.rustore.ru/catalog/app/ru.gazprombank.invest
+ru.ingos.ingomobile  # Ингосстрах IngoMobile · https://www.rustore.ru/catalog/app/ru.ingos.ingomobile
+ru.lewis.dbo  # МТС Деньги · https://www.rustore.ru/catalog/app/ru.lewis.dbo
+ru.mkb.mobile  # МКБ Онлайн · https://www.rustore.ru/catalog/app/ru.mkb.mobile
+ru.nspk.mir.loyalty  # Привет! – акции СБП и «Мир» · https://www.rustore.ru/catalog/app/ru.nspk.mir.loyalty
+ru.otpbank.mobile  # ОТП Банк Онлайн · https://www.rustore.ru/catalog/app/ru.otpbank.mobile
+ru.ozon.fintech.sme  # Ozon Банк для бизнеса · https://www.rustore.ru/catalog/app/ru.ozon.fintech.sme
+ru.psbank.msb.dev.psb_appstore  # ПСБ Бизнес · https://www.rustore.ru/catalog/app/ru.psbank.msb.dev.psb_appstore
+ru.rshb.ownfinance  # Свои Финансы · https://www.rustore.ru/catalog/app/ru.rshb.ownfinance
+ru.simpls.brs2.mobbank  # Русский Стандарт Онлайн · https://www.rustore.ru/catalog/app/ru.simpls.brs2.mobbank
+ru.skbbank.ib  # Синара Банк · https://www.rustore.ru/catalog/app/ru.skbbank.ib
+ru.sravni.android.bankproduct  # Сравни. Кредиты, ОСАГО, Займы · https://www.rustore.ru/catalog/app/ru.sravni.android.bankproduct
+ru.tinkoff.bnpl  # Долями · https://www.rustore.ru/catalog/app/ru.tinkoff.bnpl
+ru.tinkoff.sme  # Т-Банк Бизнес · https://www.rustore.ru/catalog/app/ru.tinkoff.sme
+ru.wildberries.bank  # WB Банк · https://www.rustore.ru/catalog/app/ru.wildberries.bank
+ru.yoo.money  # ЮMoney · https://www.rustore.ru/catalog/app/ru.yoo.money
+ru.zhuck.webapp  # Точка · https://www.rustore.ru/catalog/app/ru.zhuck.webapp
+
+# Транспорт, доставка и путешествия
+centrida.neftmagistral  # АЗС Нефтьмагистраль · https://www.rustore.ru/catalog/app/centrida.neftmagistral
+com.alterevit.gorod  # ГОРОД · https://www.rustore.ru/catalog/app/com.alterevit.gorod
+com.carshering  # Делимобиль · https://www.rustore.ru/catalog/app/com.carshering
+com.contentekb.edemrf  # Едем.рф · https://www.rustore.ru/catalog/app/com.contentekb.edemrf
+com.garpix.fitapp  # Автосервис FIT SERVICE · https://www.rustore.ru/catalog/app/com.garpix.fitapp
+com.gpn.azs  # АЗС «Газпромнефть» · https://www.rustore.ru/catalog/app/com.gpn.azs
+com.hotels101  # 101 Отель · https://www.rustore.ru/catalog/app/com.hotels101
+com.irbis.smartapp  # АЗС IRBIS · https://www.rustore.ru/catalog/app/com.irbis.smartapp
+com.logistic.sdek  # СДЭК · https://www.rustore.ru/catalog/app/com.logistic.sdek
+com.octopod.russianpost.client.android  # Почта России · https://www.rustore.ru/catalog/app/com.octopod.russianpost.client.android
+com.onetwotrip.onetwotrip  # OneTwoTrip – Авиабилеты, Отели, ЖД, Автобусы, Авто · https://www.rustore.ru/catalog/app/com.onetwotrip.onetwotrip
+com.punicapp.whoosh  # Whoosh · https://www.rustore.ru/catalog/app/com.punicapp.whoosh
+com.sebbia.delivery.client  # Достависта — сервис доставки · https://www.rustore.ru/catalog/app/com.sebbia.delivery.client
+com.taxsee.taxsee  # maxim — заказ такси, доставка · https://www.rustore.ru/catalog/app/com.taxsee.taxsee
+com.td_tes.app  # АЗС ТЭС · https://www.rustore.ru/catalog/app/com.td_tes.app
+com.teboil.azs  # Teboil · https://www.rustore.ru/catalog/app/com.teboil.azs
+com.ub.onlinetours  # Onlinetours · https://www.rustore.ru/catalog/app/com.ub.onlinetours
+level.travel  # Level Travel – туры и отели · https://www.rustore.ru/catalog/app/level.travel
+otello.dgis.ru  # Отелло — бронирование отелей · https://www.rustore.ru/catalog/app/otello.dgis.ru
+pro.bacca.uralairlines  # Ural Airlines · https://www.rustore.ru/catalog/app/pro.bacca.uralairlines
+ru.aeroflot  # Аэрофлот – купить билеты на самолет онлайн · https://www.rustore.ru/catalog/app/ru.aeroflot
+ru.alean.travel  # Алеан · https://www.rustore.ru/catalog/app/ru.alean.travel
+ru.angelsit.parking  # Ruparking · https://www.rustore.ru/catalog/app/ru.angelsit.parking
+ru.auto.ara  # Авто.ру · https://www.rustore.ru/catalog/app/ru.auto.ara
+ru.autodoc.autodocapp  # Автодок · https://www.rustore.ru/catalog/app/ru.autodoc.autodocapp
+ru.autoteka.app  # Автотека · https://www.rustore.ru/catalog/app/ru.autoteka.app
+ru.belkacar.belkacar  # Каршеринг BelkaCar — аренда авто · https://www.rustore.ru/catalog/app/ru.belkacar.belkacar
+ru.cdek.courier  # СДЭК · https://www.rustore.ru/catalog/app/ru.cdek.courier
+ru.dellin.b2c  # Деловые Линии. Посылка · https://www.rustore.ru/catalog/app/ru.dellin.b2c
+ru.dellin.cabinet  # Деловые Линии — Грузоперевозки · https://www.rustore.ru/catalog/app/ru.dellin.cabinet
+ru.drom.numbers  # Номерограм — проверка авто · https://www.rustore.ru/catalog/app/ru.drom.numbers
+ru.farpost.dromfilter  # Дром Авто · https://www.rustore.ru/catalog/app/ru.farpost.dromfilter
+ru.gorparkovki.federal  # Горпарковки · https://www.rustore.ru/catalog/app/ru.gorparkovki.federal
+ru.ostrovok.android  # Островок – Отели и Гостиницы · https://www.rustore.ru/catalog/app/ru.ostrovok.android
+ru.pichesky.rosneft  # АЗС Роснефть · https://www.rustore.ru/catalog/app/ru.pichesky.rosneft
+ru.russianhighways.mobile  # Автодор · https://www.rustore.ru/catalog/app/ru.russianhighways.mobile
+ru.s7.android  # S7 Airlines · https://www.rustore.ru/catalog/app/ru.s7.android
+ru.serebryakovas.lukoilmobileapp  # АЗС ЛУКОЙЛ · https://www.rustore.ru/catalog/app/ru.serebryakovas.lukoilmobileapp
+ru.sletat.android  # Слетать.ру — туры и отели · https://www.rustore.ru/catalog/app/ru.sletat.android
+ru.sutochno_redesign  # СУТОЧНО.РУ · https://www.rustore.ru/catalog/app/ru.sutochno_redesign
+ru.tatneft.gasstations  # АЗС Татнефть · https://www.rustore.ru/catalog/app/ru.tatneft.gasstations
+ru.travelata.app  # Travelata горящие туры онлайн · https://www.rustore.ru/catalog/app/ru.travelata.app
+ru.usetech.velobike.v2  # Велобайк — городской велопрокат · https://www.rustore.ru/catalog/app/ru.usetech.velobike.v2
+ru.yandex.rasp  # Яндекс Электрички и ЖД билеты · https://www.rustore.ru/catalog/app/ru.yandex.rasp
+ru.yandex.taximeter  # Яндекс Про · https://www.rustore.ru/catalog/app/ru.yandex.taximeter
+ru.yandex.travel  # Яндекс Путешествия · https://www.rustore.ru/catalog/app/ru.yandex.travel
+travel.ozon.mobile  # Ozon Travel · https://www.rustore.ru/catalog/app/travel.ozon.mobile
+youdrive.today  # Ситидрайв · https://www.rustore.ru/catalog/app/youdrive.today
+
+# Здоровье и аптеки
+app.tvoyaapteka.ru  # ТвояАптека.рф — поиск лекарств · https://www.rustore.ru/catalog/app/app.tvoyaapteka.ru
+com.docdoc.docdoc  # СберЗдоровье — телемедицина · https://www.rustore.ru/catalog/app/com.docdoc.docdoc
+com.platfomni.asna  # Аптека Asna.ru заказ лекарств · https://www.rustore.ru/catalog/app/com.platfomni.asna
+com.platfomni.saas.ma  # Мегаптека.ру — поиск лекарств · https://www.rustore.ru/catalog/app/com.platfomni.saas.ma
+com.platfomni.vita  # Аптека Вита — поиск лекарств · https://www.rustore.ru/catalog/app/com.platfomni.vita
+com.programmisty.emiasapp  # ЕМИАС.ИНФО · https://www.rustore.ru/catalog/app/com.programmisty.emiasapp
+com.zdravservis.zdesapteka  # Здесь Аптека · https://www.rustore.ru/catalog/app/com.zdravservis.zdesapteka
+ru.apteka  # Apteka.RU · https://www.rustore.ru/catalog/app/ru.apteka
+ru.asoft.amm2  # АптекаМос · https://www.rustore.ru/catalog/app/ru.asoft.amm2
+ru.budzdorov.client.android  # Будь здоров! - интернет аптека · https://www.rustore.ru/catalog/app/ru.budzdorov.client.android
+ru.getpharma.eapteka  # Еаптека · https://www.rustore.ru/catalog/app/ru.getpharma.eapteka
+ru.pharmeconom.app  # Аптека ФАРМЭКОНОМ · https://www.rustore.ru/catalog/app/ru.pharmeconom.app
+ru.scid.minicen  # Аптека Миницен · https://www.rustore.ru/catalog/app/ru.scid.minicen
+ru.vseapteki  # Яндекс Аптеки · https://www.rustore.ru/catalog/app/ru.vseapteki
+
+# Образование и работа
+com.bitrix24.android  # Битрикс24 для работы и бизнеса · https://www.rustore.ru/catalog/app/com.bitrix24.android
+com.chatium.app  # GetCourse · https://www.rustore.ru/catalog/app/com.chatium.app
+com.edumobile3  # NetSchool · https://www.rustore.ru/catalog/app/com.edumobile3
+com.ncloudtech.cloudoffice  # МойОфис Документы · https://www.rustore.ru/catalog/app/com.ncloudtech.cloudoffice
+com.uchi.app  # Учи.ру 1–4 класс · https://www.rustore.ru/catalog/app/com.uchi.app
+com.yandex.bluecollars  # Яндекс Смена · https://www.rustore.ru/catalog/app/com.yandex.bluecollars
+ru.dnevnik.app  # Дневник.ру · https://www.rustore.ru/catalog/app/ru.dnevnik.app
+ru.hh.android  # Поиск работы на hh · https://www.rustore.ru/catalog/app/ru.hh.android
+ru.mes.diary.po  # Колледж МЭШ · https://www.rustore.ru/catalog/app/ru.mes.diary.po
+ru.mes.dnevnik  # Дневник МЭШ · https://www.rustore.ru/catalog/app/ru.mes.dnevnik
+ru.mes.journal.fgis  # Моя школа Журнал · https://www.rustore.ru/catalog/app/ru.mes.journal.fgis
+ru.setka  # Сетка · https://www.rustore.ru/catalog/app/ru.setka
+ru.slearn.app  # Фоксфорд · https://www.rustore.ru/catalog/app/ru.slearn.app
+ru.vsopen  # Виртуальная школа · https://www.rustore.ru/catalog/app/ru.vsopen
+ru.webinar.mobile  # МТС Линк · https://www.rustore.ru/catalog/app/ru.webinar.mobile
+ru.yandex.practicum.flutter_practicum  # Яндекс Практикум · https://www.rustore.ru/catalog/app/ru.yandex.practicum.flutter_practicum
+ru.yandex.telemost  # Яндекс Телемост — чаты и видео · https://www.rustore.ru/catalog/app/ru.yandex.telemost
+
+# Операторы, связь, медиа и сервисы
+com.dartit.RTcabinet  # Мой Ростелеком · https://www.rustore.ru/catalog/app/com.dartit.RTcabinet
+com.ipspirates.ort  # Первый · https://www.rustore.ru/catalog/app/com.ipspirates.ort
+com.my.mygamesapp  # VK Play · https://www.rustore.ru/catalog/app/com.my.mygamesapp
+com.salute.smarthome.prod  # Салют! · https://www.rustore.ru/catalog/app/com.salute.smarthome.prod
+com.sdkit.search.app  # ГигаЧат · https://www.rustore.ru/catalog/app/com.sdkit.search.app
+com.uma.musicvk  # VK Музыка · https://www.rustore.ru/catalog/app/com.uma.musicvk
+com.vgtrk.smotrim  # СМОТРИМ. Россия, ТВ и радио · https://www.rustore.ru/catalog/app/com.vgtrk.smotrim
+com.vk.calls  # VK Calls · https://www.rustore.ru/catalog/app/com.vk.calls
+com.vk.clips  # VK Клипы · https://www.rustore.ru/catalog/app/com.vk.clips
+com.vk.love  # VK Знакомства · https://www.rustore.ru/catalog/app/com.vk.love
+com.vk.mail  # VK Почта · https://www.rustore.ru/catalog/app/com.vk.mail
+com.yandex.aliceapp  # Алиса AI · https://www.rustore.ru/catalog/app/com.yandex.aliceapp
+com.yandex.iot  # Дом с Алисой · https://www.rustore.ru/catalog/app/com.yandex.iot
+com.zvooq.openplay  # Звук · https://www.rustore.ru/catalog/app/com.zvooq.openplay
+gpm.tnt_premier  # PREMIER — Сериалы, фильмы, шоу · https://www.rustore.ru/catalog/app/gpm.tnt_premier
+ru.afisha.android  # Афиша — билеты на концерты,в кино и театр · https://www.rustore.ru/catalog/app/ru.afisha.android
+ru.gpbmobile.lk  # ГПБ Мобайл · https://www.rustore.ru/catalog/app/ru.gpbmobile.lk
+ru.ivi.client  # Иви · https://www.rustore.ru/catalog/app/ru.ivi.client
+ru.litres.android  # Литрес · https://www.rustore.ru/catalog/app/ru.litres.android
+ru.mail.search.electroscope  # Маруся — голосовой помощник · https://www.rustore.ru/catalog/app/ru.mail.search.electroscope
+ru.more.play  # Okko · https://www.rustore.ru/catalog/app/ru.more.play
+ru.mts.books.droid  # КИОН Строки · https://www.rustore.ru/catalog/app/ru.mts.books.droid
+ru.mts.music.android  # КИОН Музыка · https://www.rustore.ru/catalog/app/ru.mts.music.android
+ru.mybook  # MyBook — книги и аудиокниги · https://www.rustore.ru/catalog/app/ru.mybook
+ru.plus.bookmate  # Яндекс Книги · https://www.rustore.ru/catalog/app/ru.plus.bookmate
+ru.ritmmedia.yappy  # Yappy · https://www.rustore.ru/catalog/app/ru.ritmmedia.yappy
+ru.rt.video.app.mobile  # Wink · https://www.rustore.ru/catalog/app/ru.rt.video.app.mobile
+ru.sber.telecom  # СберМобайл · https://www.rustore.ru/catalog/app/ru.sber.telecom
+ru.start.androidmobile  # START · https://www.rustore.ru/catalog/app/ru.start.androidmobile
+ru.tinkoff.mvno  # Т-Банк Мобайл · https://www.rustore.ru/catalog/app/ru.tinkoff.mvno
+ru.yandex.mobile.afisha  # Яндекс Афиша — билеты · https://www.rustore.ru/catalog/app/ru.yandex.mobile.afisha
+ru.yandex.translate  # Яндекс Переводчик · https://www.rustore.ru/catalog/app/ru.yandex.translate
+ru.yandex.weatherplugin  # Яндекс Погода — Карта осадков · https://www.rustore.ru/catalog/app/ru.yandex.weatherplugin
+ru.yota.android  # Yota · https://www.rustore.ru/catalog/app/ru.yota.android
+ru.zen.android  # Дзен · https://www.rustore.ru/catalog/app/ru.zen.android
+tv.ntvplus.app  # НТВ-ПЛЮС ТВ – фильмы и сериалы · https://www.rustore.ru/catalog/app/tv.ntvplus.app
+
+# Покупки, рестораны и продукты
+club.chizhik  # Чижик – доставка продуктов · https://www.rustore.ru/catalog/app/club.chizhik
+com.allgoritm.youla  # Юла — сервис объявлений · https://www.rustore.ru/catalog/app/com.allgoritm.youla
+com.chefmarket  # Шефмаркет · https://www.rustore.ru/catalog/app/com.chefmarket
+com.coolclever.app  # КуулКлевер. Доставка натуральных продуктов · https://www.rustore.ru/catalog/app/com.coolclever.app
+com.deliveryclub  # Деливери · https://www.rustore.ru/catalog/app/com.deliveryclub
+com.edadeal.android  # Свои Плюсы Едадил — кешбэк, акции, купоны, скидки · https://www.rustore.ru/catalog/app/com.edadeal.android
+com.fastrunkitchen  # Кухня на районе — доставка еды · https://www.rustore.ru/catalog/app/com.fastrunkitchen
+com.flowwow  # Флаувау · https://www.rustore.ru/catalog/app/com.flowwow
+com.icemobile.lenta.prod  # ЛЕНТА – доставка продуктов · https://www.rustore.ru/catalog/app/com.icemobile.lenta.prod
+com.lamoda.lite  # Lamoda · https://www.rustore.ru/catalog/app/com.lamoda.lite
+com.mobilemedia.tanuki  # TanukiFamily — доставка еды · https://www.rustore.ru/catalog/app/com.mobilemedia.tanuki
+com.notissimus.allinstruments.android  # ВсеИнструменты.ру · https://www.rustore.ru/catalog/app/com.notissimus.allinstruments.android
+com.podrygka.app  # Подружка · https://www.rustore.ru/catalog/app/com.podrygka.app
+com.ru.dixy  # Дикси · https://www.rustore.ru/catalog/app/com.ru.dixy
+com.sephora.mobileapp  # ИЛЬ ДЕ БОТЭ · https://www.rustore.ru/catalog/app/com.sephora.mobileapp
+goldapple.ru.goldapple.customers  # Золотое Яблоко · https://www.rustore.ru/catalog/app/goldapple.ru.goldapple.customers
+psb.market.app  # ПСБ Маркет · https://www.rustore.ru/catalog/app/psb.market.app
+ru.bestprice.fixprice  # Fix Price · https://www.rustore.ru/catalog/app/ru.bestprice.fixprice
+ru.briz.rendezvous  # Rendez-Vous · https://www.rustore.ru/catalog/app/ru.briz.rendezvous
+ru.burgerking  # БУРГЕР КИНГ - Доставка, купоны · https://www.rustore.ru/catalog/app/ru.burgerking
+ru.cardsmobile.mw3  # Кошелёк · https://www.rustore.ru/catalog/app/ru.cardsmobile.mw3
+ru.chistayaliniya.omoloko  # Омолоко ‒ Чистая линия онлайн · https://www.rustore.ru/catalog/app/ru.chistayaliniya.omoloko
+ru.citilink  # Ситилинк техника и электроника · https://www.rustore.ru/catalog/app/ru.citilink
+ru.detmir.dmbonus  # Детский магазин «Детский мир» · https://www.rustore.ru/catalog/app/ru.detmir.dmbonus
+ru.detmir.dmbonus.zoo  # Зоозавр · https://www.rustore.ru/catalog/app/ru.detmir.dmbonus.zoo
+ru.eshe  # ЕЩЁ · https://www.rustore.ru/catalog/app/ru.eshe
+ru.filit.mvideo.b2c  # М.Видео · https://www.rustore.ru/catalog/app/ru.filit.mvideo.b2c
+ru.globus.app  # Глобус. Доставка продуктов · https://www.rustore.ru/catalog/app/ru.globus.app
+ru.handh.petrovich  # Петрович · https://www.rustore.ru/catalog/app/ru.handh.petrovich
+ru.hoff.app  # Hoff · https://www.rustore.ru/catalog/app/ru.hoff.app
+ru.kfc.kfc_delivery  # Rostic's · https://www.rustore.ru/catalog/app/ru.kfc.kfc_delivery
+ru.leroymerlin.mobile  # Лемана ПРО · https://www.rustore.ru/catalog/app/ru.leroymerlin.mobile
+ru.letu  # ЛЭТУАЛЬ · https://www.rustore.ru/catalog/app/ru.letu
+ru.megamarket.marketplace  # Мегамаркет · https://www.rustore.ru/catalog/app/ru.megamarket.marketplace
+ru.mntk.dostavka.prod  # Монетка – доставка продуктов · https://www.rustore.ru/catalog/app/ru.mntk.dostavka.prod
+ru.mvm.eldo  # Эльдорадо · https://www.rustore.ru/catalog/app/ru.mvm.eldo
+ru.myauchan.droid  # Мой АШАН доставка продуктов · https://www.rustore.ru/catalog/app/ru.myauchan.droid
+ru.mybox.app  # MYBOX · https://www.rustore.ru/catalog/app/ru.mybox.app
+ru.myspar  # Мой Spar — продукты и доставка · https://www.rustore.ru/catalog/app/ru.myspar
+ru.ostin.android.app  # O′STIN Интернет Магазин Одежды · https://www.rustore.ru/catalog/app/ru.ostin.android.app
+ru.ozon.fresh  # Ozon fresh · https://www.rustore.ru/catalog/app/ru.ozon.fresh
+ru.ozon.select  # Ozon Селект · https://www.rustore.ru/catalog/app/ru.ozon.select
+ru.rivegauche.app  # РИВ ГОШ Парфюмерия и Косметика · https://www.rustore.ru/catalog/app/ru.rivegauche.app
+ru.rshb.svoe_rodnoe  # СвоеРодное · https://www.rustore.ru/catalog/app/ru.rshb.svoe_rodnoe
+ru.sokolov.android  # SOKOLOV · https://www.rustore.ru/catalog/app/ru.sokolov.android
+ru.sportmaster.app  # Спортмастер · https://www.rustore.ru/catalog/app/ru.sportmaster.app
+ru.sunlight.sunlight  # SUNLIGHT Ювелирный Гипермаркет · https://www.rustore.ru/catalog/app/ru.sunlight.sunlight
+ru.x5.foodru.rs  # Food.ru · https://www.rustore.ru/catalog/app/ru.x5.foodru.rs
+www.metro.com  # METRO · https://www.rustore.ru/catalog/app/www.metro.com
+
+# Региональные сервисы
+com.iserv.elkk.krsk  # Красноярскэнергосбыт · https://www.rustore.ru/catalog/app/com.iserv.elkk.krsk
+com.orgp.spbpodorozhnik  # Подорожник · https://www.rustore.ru/catalog/app/com.orgp.spbpodorozhnik
+com.phonegap.tec  # Татэнергосбыт · https://www.rustore.ru/catalog/app/com.phonegap.tec
+ru.akbars.akbarsdom  # Ак Барс Дом · https://www.rustore.ru/catalog/app/ru.akbars.akbarsdom
+ru.akbars.citizencard  # Карта жителя Татарстана · https://www.rustore.ru/catalog/app/ru.akbars.citizencard
+ru.esk.ural.ikus  # Уралэнергосбыт · https://www.rustore.ru/catalog/app/ru.esk.ural.ikus
+ru.esplus.mobilelk  # Энергосбыт Плюс · https://www.rustore.ru/catalog/app/ru.esplus.mobilelk
+ru.spb.iac.ourspb  # Наш Санкт-Петербург · https://www.rustore.ru/catalog/app/ru.spb.iac.ourspb
+team.nineone.cp_app.prod  # Цифровое Приморье · https://www.rustore.ru/catalog/app/team.nineone.cp_app.prod

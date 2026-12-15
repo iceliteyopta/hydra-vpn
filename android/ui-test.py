@@ -150,8 +150,8 @@ def set_field(value):
         raise RuntimeError(f"Android UI text action failed: {result}")
 
 
-def import_link(uri, old=False):
-    tap(label("Enter Hysteria2 link" if old else "Add Profile"))
+def import_link(uri):
+    tap(label("Add Profile"))
     set_field(uri)
     tap(label("Save profile"))
 
@@ -314,6 +314,51 @@ def check_verified_apps():
     check_package_routes(((NEUTRAL, "vpn", new), (NEIGHBOR, "vpn", one)))
 
 
+def check_app_discovery():
+    host = "scan.hydra-fixture.example.ru"
+    def selection(count):
+        wait_for(lambda node: node.get("package") == PACKAGE and
+                 re.fullmatch(rf"Found \d+ · Selected {count}", node.get("text", "")))
+
+    verify_app_hosts(host)
+    tap(label("Settings"))
+    tap(scroll_to("Routing"))
+    tap(scroll_to("Find Russian apps"))
+    selection(0)
+    tap(scroll_to("Select from Hydra list (1)"))
+    selection(1)
+    # Cancelling must drop the draft without granting the exact package or its lookalike.
+    tap(label("Cancel"))
+    tap(scroll_to("Find Russian apps"))
+    selection(0)
+    tap(scroll_to("Verified domain · " + host, within_row=True))
+    selection(1)
+    tap(label("Scan again"))
+    selection(1)
+    with open("hydra-android-discovery.png", "wb") as screenshot:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
+    tap(label("Done"))
+    scroll_to("Outside VPN for this profile · 1")
+    tap(label("Save"))
+    tap(label("Dashboard"))
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
+    label("HydraNew")
+    check_package_routes(((NEUTRAL, "direct", "other.invalid", "physical"),
+                          ("ru.rzd.pass", "vpn", "other.invalid", "vpn"),
+                          ("ru.rzd.pass.control", "vpn", "other.invalid", "vpn")))
+    tap(label("Settings"))
+    tap(scroll_to("Routing"))
+    tap(scroll_to("Find Russian apps"))
+    tap(scroll_to("Clear selection"))
+    selection(0)
+    tap(label("Done"))
+    tap(label("Save"))
+    tap(label("Dashboard"))
+    check_package_routes(((NEUTRAL, "vpn", "other.invalid", "vpn"),))
+    print("Verified local app discovery, selection, cancel, restart and removal", flush=True)
+
+
 def check_ordered_rules():
     tap(label("Settings"))
     tap(scroll_to("Routing"))
@@ -385,6 +430,7 @@ def check_smart_routing():
         set_routing_mode(russian, russian, [("Hydra route neighbor", "Use mode rules")],
                          saved_count="Via VPN: 1 · Direct: 1 · Outside VPN: 1")
         check_verified_apps()
+        check_app_discovery()
         check_ordered_rules()
         set_routing_mode(russian, selective, saved_count="Selected apps: 1")
         check_package_routes(selected_probes)
@@ -547,9 +593,9 @@ def check_network_handover():
 
 adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
 label("Hydra")
-import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest", old=True)
+import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
 label("HydraTest")
-# Save a real 2.5.7 direct rule. The regional test checks its count after the upgrade.
+# Save a real 2.5.8 direct rule. The regional test checks its count after the upgrade.
 set_routing_mode("Profile rules", "Hydra rules", [("Hydra route probe", "Direct")])
 set_routing_mode("Hydra rules", "Profile rules")
 # Update in place with a real saved profile. Android verifies the signing lineage.
@@ -563,7 +609,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2507, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2508, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()

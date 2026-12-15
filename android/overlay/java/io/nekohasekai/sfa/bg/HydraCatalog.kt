@@ -11,27 +11,30 @@ import java.net.URL
 
 internal object HydraCatalog {
     private const val base = "hydra-routing/"
-    private const val url = "https://raw.githubusercontent.com/iceliteyopta/hydra-vpn/hydra-routing-data/catalog-v1.json"
+    private const val url = "https://raw.githubusercontent.com/iceliteyopta/hydra-vpn/hydra-routing-data/"
 
-    private fun store(context: Context) = HydraCatalogStore(context.filesDir,
+    private fun store(context: Context, kind: CatalogKind) = HydraCatalogStore(context.filesDir,
         context.assets.open(base + "catalog-public-key.der").use { it.readCatalogBytes(1024) },
-        context.assets.open(base + "catalog-v1.json").use { it.readCatalogBytes() })
+        context.assets.open(base + (if (kind == CatalogKind.APPS) "apps.txt" else kind.filename))
+            .use { it.readCatalogBytes() }, kind)
 
-    fun info(context: Context): VerifiedCatalog? = try {
-        store(context).current()
+    fun info(context: Context, kind: CatalogKind = CatalogKind.DOMAINS): VerifiedCatalog? = try {
+        store(context, kind).current()
     } catch (e: Exception) {
         Log.w("HydraCatalog", "No verified supplemental catalog", e)
         null
     }
 
-    fun domains(context: Context): List<String> = info(context)?.domains.orEmpty()
+    fun domains(context: Context): List<String> = info(context)?.entries.orEmpty()
 
-    suspend fun refreshIfDue(context: Context, force: Boolean = false): CatalogRefresh = withContext(Dispatchers.IO) {
+    suspend fun refreshIfDue(context: Context, force: Boolean = false,
+        kind: CatalogKind = CatalogKind.DOMAINS): CatalogRefresh = withContext(Dispatchers.IO) {
         try {
-            store(context).refresh(force, System.currentTimeMillis()) {
+            store(context, kind).refresh(force, System.currentTimeMillis()) {
                 val deadline = System.nanoTime() + 20_000_000_000L
-                val conn = URL(url).openConnection() as HttpURLConnection
+                val conn = URL(url + kind.filename).openConnection() as HttpURLConnection
                 try {
+                    conn.useCaches = false
                     conn.instanceFollowRedirects = false
                     conn.connectTimeout = 5_000
                     conn.readTimeout = 5_000

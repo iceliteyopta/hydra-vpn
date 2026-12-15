@@ -170,13 +170,13 @@ index 11174c0..d9bc6d2 100644
      }
  
 +    private suspend fun startProfile(profileId: Long, content: String): HydraRelays.Runtime = profileLock.withLock {
-+        val policy = HydraSmartPrefs.readForVpn(service, profileId)
-+        val regional = policy.mode == "ru" && policy.regionalSites
++        val saved = HydraSmartPrefs.read(service, profileId)
++        val regional = saved.mode == "ru" && saved.regionalSites
 +        if (regional) idleModeScope.launch { HydraCatalog.refreshIfDue(service) }
 +        val catalog = if (regional) HydraCatalog.domains(service) else emptyList()
 +        val active = if (regional) HydraVerifiedApps.routes(service) else emptyMap()
-+        packageWatcher.watch(active.keys)
-+        // Recheck identity after registering for package changes to cover replacement during startup.
++        packageWatcher.watch(if (saved.mode == "ru") active.keys + saved.book.discoveredApps.keys else active.keys)
++        val policy = HydraSmartPrefs.forVpn(service, saved)
 +        val verified = if (active.isEmpty()) active else HydraVerifiedApps.routes(service).filterKeys { it in active }
 +        val configured = HydraSmartRouting.prepare(content, policy, service.packageName, catalog, verified) {
 +            service.assets.open("hydra-routing/ru.json").bufferedReader().use { org.json.JSONObject(it.readText()) }

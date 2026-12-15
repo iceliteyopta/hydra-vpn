@@ -36,8 +36,8 @@ object HydraSmartPrefs {
         } catch (_: RuntimeException) { false }
     }
 
-    fun readForVpn(context: Context, profileId: Long): HydraSmartPolicy {
-        val policy = read(context, profileId)
+    // Resolve package identities after the service starts watching for replacements.
+    fun forVpn(context: Context, policy: HydraSmartPolicy): HydraSmartPolicy {
         if (policy.mode != "ru") return policy
         val excluded = (policy.outsideApps + policy.presetCandidates()).filterTo(mutableSetOf()) { id ->
             try {
@@ -45,7 +45,8 @@ object HydraSmartPrefs {
             } catch (_: PackageManager.NameNotFoundException) { false }
             catch (_: RuntimeException) { false }
         }
-        return policy.copy(outsideApps = excluded)
+        val confirmed = HydraAppDiscovery(context).active(policy)
+        return policy.copy(outsideApps = excluded + confirmed)
     }
 
     @Synchronized
