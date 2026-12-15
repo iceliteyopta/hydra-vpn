@@ -76,12 +76,16 @@ pub fn config(input: &str) -> Result<serde_json::Value, &'static str> {
         outbound["obfs"] = json!({"type":obfs,"password":obfs_pass});
     }
     outbound["tls"] = tls;
-    Ok(json!({
+    Ok(with_tun(outbound))
+}
+
+pub(crate) fn with_tun(outbound: serde_json::Value) -> serde_json::Value {
+    json!({
         "dns":{"servers":[{"type":"local","tag":"bootstrap"},{"type":"https","tag":"vpn-dns","server":"1.1.1.1","detour":"VPN"}],"final":"vpn-dns"},
         "inbounds":[{"type":"tun","tag":"tun-in","address":["172.19.0.1/30","fdfe:dcba:9876::1/126"],"auto_route":true}],
         "outbounds":[outbound],
         "route":{"default_domain_resolver":"bootstrap","auto_detect_interface":true,"rules":[{"action":"sniff"},{"protocol":"dns","action":"hijack-dns"}],"final":"VPN"}
-    }))
+    })
 }
 
 #[cfg(test)]

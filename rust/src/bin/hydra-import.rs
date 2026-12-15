@@ -1,4 +1,4 @@
-use hydra_routing::hysteria::config;
+use hydra_routing::share::config;
 use std::io::{self, Read};
 fn main() {
     let mut input = String::new();

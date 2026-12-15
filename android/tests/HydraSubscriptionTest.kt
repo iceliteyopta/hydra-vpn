@@ -21,11 +21,13 @@ fun main() {
     check(sub.source("https://example.com/\nmore") == null)
     check(sub.source("http://example.org/a#My%20Profile")?.name == "My Profile")
 
+    check(HydraImporter.isShareLink("VLESS://example") && HydraImporter.isShareLink("trojan://example"))
+    check(HydraImporter.defaultName("VLESS://example") == "VLESS")
     val a = "hysteria2://dummy@a.example.org:26257?alpn=h3&security=tls&fp=chrome#Node"
     val b = "hy2://dummy@b.example.org#Node"
     val original = """{"outbounds":[{"type":"hysteria2","server":"a.example.org","tag":"VPN"}]}"""
     val parse: (String) -> String = { link ->
-        check(link == a || link == b)
+        require(link == a || link == b)
         if (link == a) original else original.replace("a.example", "b.example")
     }
     val raw = "\uFEFF$a\r\n"

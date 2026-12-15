@@ -176,6 +176,7 @@ mod tests {
 pub mod hysteria;
 pub mod openvpn;
 pub mod profile;
+pub mod share;
 #[cfg(target_os = "android")]
 mod android {
     use jni::{
@@ -198,7 +199,7 @@ mod android {
             if text.len() > 65536 {
                 return Err("Profile link is too large");
             }
-            let config = crate::hysteria::config(&text)?;
+            let config = crate::share::config(&text)?;
             env.new_string(config.to_string())
                 .map_err(|_| "Cannot create profile")
         })();

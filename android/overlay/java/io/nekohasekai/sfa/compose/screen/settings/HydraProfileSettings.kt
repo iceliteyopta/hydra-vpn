@@ -161,12 +161,12 @@ private fun ProfileDialog(profile: EditableProfile, close: () -> Unit) {
                 TextButton(onClick = { newTunnel = !newTunnel }) { Text(stringResource(R.string.hydra_add_tunnel)) }
                 if (newTunnel) {
                     OutlinedTextField(value = link, onValueChange = { link = it }, singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), label = { Text("hy2://") })
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), label = { Text(stringResource(R.string.hydra_node_link)) })
                     TextButton(enabled = link.isNotBlank(), onClick = {
                         try {
                             val config = io.nekohasekai.sfa.compose.screen.configuration.HydraImporter.parse(link.trim())
                             val tunnel = JSONObject(config).getJSONArray("outbounds").getJSONObject(0)
-                            val base = android.net.Uri.parse(link.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2"
+                            val base = android.net.Uri.parse(link.trim()).fragment?.takeIf { it.isNotBlank() } ?: io.nekohasekai.sfa.compose.screen.configuration.HydraImporter.defaultName(link)
                             var name = base
                             var suffix = 2
                             while (name in destinations) name = "$base " + suffix++

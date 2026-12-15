@@ -591,7 +591,10 @@ class Subscription(BaseHTTPRequestHandler):
         if self.path != "/subscription/test":
             return self.send_error(404)
         key = self.server.password
-        body = base64.b64encode(f"hysteria2://{key}@10.0.2.2:8443?insecure=1&alpn=h3&fp=chrome&security=tls#Test".encode())
+        items = [f"hysteria2://{key}@10.0.2.2:8443?insecure=1&alpn=h3&fp=chrome&security=tls#Test",
+                 "vless://c5f020e7-821d-4c93-b4b2-909cbd70a913@vpn.example.org:8443?encryption=none&security=tls&type=tcp&fp=chrome&alpn=http%2F1.1&sni=vpn.example.org#Spare",
+                 "trojan://test@example.org:443?security=tls&type=tcp#TLS"]
+        body = base64.b64encode("\n".join(items).encode())
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

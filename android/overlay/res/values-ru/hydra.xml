@@ -25,9 +25,9 @@
     <string name="hydra_subscription">Подписка</string>
     <string name="hydra_refreshed">Профиль обновлён</string>
     <string name="hydra_sub_host">%1$s · Обновление каждый час</string>
-    <string name="hydra_invalid_subscription">Нужна ссылка на подписку или Hysteria2.</string>
+    <string name="hydra_invalid_subscription">Вставьте подписку или ссылку Hysteria2, VLESS или Trojan.</string>
     <string name="hydra_download_failed">Не удалось загрузить подписку. Проверьте ссылку и подключение.</string>
-    <string name="hydra_subscription_format">Нужен профиль sing-box или подписка со ссылками Hysteria2.</string>
+    <string name="hydra_subscription_format">Поддерживаются профили sing-box, Hysteria2 и VLESS/Trojan по TCP с TLS.</string>
     <string name="hydra_file">Открыть файл профиля</string>
     <string name="hydra_add">Сохранить профиль</string>
     <string name="hydra_remote">Для подписки открой локальную копию профиля.</string>
@@ -58,4 +58,5 @@
     <string name="hydra_check_failed">Не удалось проверить GitHub.</string>
     <string name="hydra_download">Скачать APK</string>
     <string name="hydra_advanced_settings">Расширенные настройки</string>
+    <string name="hydra_node_link">Ссылка на VPN</string>
 </resources>

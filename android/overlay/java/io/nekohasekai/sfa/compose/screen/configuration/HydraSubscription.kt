@@ -56,12 +56,22 @@ internal object HydraSubscription {
         val links = decodeList(text).lineSequence().map(String::trim)
             .filter(HydraImporter::isShareLink).distinct().take(129).toList()
         require(links.size in 1..128)
-        if (links.size == 1) return parse(links.first())
-        val config = JSONObject(parse(links.first()))
+        // Unsupported transports in a mixed subscription must not hide valid nodes.
+        val nodes = links.mapNotNull { link ->
+            try {
+                link to parse(link)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+        require(nodes.isNotEmpty())
+        if (nodes.size == 1) return nodes.first().second
+        val config = JSONObject(nodes.first().second)
         val tags = JSONArray()
         val outbounds = JSONArray()
-        for ((i, link) in links.withIndex()) {
-            val item = if (i == 0) config else JSONObject(parse(link))
+        for ((i, parsed) in nodes.withIndex()) {
+            val (link, content) = parsed
+            val item = if (i == 0) config else JSONObject(content)
             val node = item.getJSONArray("outbounds").getJSONObject(0)
             val label = runCatching { URI(link).fragment }.getOrNull()?.trim()
                 ?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) } ?: node.getString("server")

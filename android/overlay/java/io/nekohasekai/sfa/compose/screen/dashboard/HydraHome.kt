@@ -100,6 +100,7 @@ fun HydraHome(state: DashboardUiState, dashboard: DashboardViewModel, create: (N
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth().drawWithCache {
             val r = 104.dp.toPx()
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
             val glow = Brush.radialGradient(listOf(color.copy(alpha = .18f), Color.Transparent), center, r * 1.65f)
             val strand = Brush.horizontalGradient(listOf(HydraViolet.copy(alpha = .45f), color.copy(alpha = .12f), color.copy(alpha = .48f)))
             val waves = List(12) { i ->

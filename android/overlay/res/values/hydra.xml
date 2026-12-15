@@ -24,9 +24,9 @@
     <string name="hydra_subscription">Subscription</string>
     <string name="hydra_refreshed">Profile updated</string>
     <string name="hydra_sub_host">%1$s · Updates hourly</string>
-    <string name="hydra_invalid_subscription">Enter a subscription URL or Hysteria2 link.</string>
+    <string name="hydra_invalid_subscription">Enter a subscription URL or a Hysteria2, VLESS or Trojan link.</string>
     <string name="hydra_download_failed">Could not download the subscription. Check the link and connection.</string>
-    <string name="hydra_subscription_format">Expected a sing-box profile or a subscription containing Hysteria2 links.</string>
+    <string name="hydra_subscription_format">Use a sing-box profile, Hysteria2 or VLESS/Trojan over TCP with TLS.</string>
     <string name="hydra_file">Open profile file</string>
     <string name="hydra_add">Save profile</string>
     <string name="hydra_remote">Edit a local copy of this subscription.</string>
@@ -57,4 +57,5 @@
     <string name="hydra_check_failed">Could not check GitHub.</string>
     <string name="hydra_download">Download APK</string>
     <string name="hydra_advanced_settings">Advanced settings</string>
+    <string name="hydra_node_link">VPN link</string>
 </resources>

@@ -716,7 +716,7 @@ diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/P
 -                )
 +            if (isHydraLink(data)) {
 +                hydraConfig(data)
-+                return@withContext QRCodeParseResult.LocalProfile(Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2")
++                return@withContext QRCodeParseResult.LocalProfile(Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: HydraImporter.defaultName(data))
 +            }
 +            HydraSubscription.source(data)?.let { remote ->
 +                return@withContext QRCodeParseResult.RemoteProfile(remote.name, remote.host, remote.url)
@@ -745,7 +745,7 @@ diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/configuration/P
 -                val profileName = extractProfileNameFromUrl(data)
 -                importRemoteProfile(profileName, data)
 +            if (isHydraLink(data)) {
-+                return@withContext importJsonConfiguration(hydraConfig(data), Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: "Hysteria2")
++                return@withContext importJsonConfiguration(hydraConfig(data), Uri.parse(data.trim()).fragment?.takeIf { it.isNotBlank() } ?: HydraImporter.defaultName(data))
 +            }
 +            val remote = HydraSubscription.source(data)
 +            if (remote != null) {
