@@ -25,16 +25,18 @@ namespace Hydra
         public string Type { get; set; }
         public bool Enabled { get; set; }
         public string Server { get; set; }
-        // Optional Hysteria2 endpoint for a specific connected Windows Wi-Fi network.
+        // An empty network applies a VLESS alternate on all networks. Hysteria relays are Wi-Fi specific.
         public string WifiNetworkName { get; set; }
         public string WifiServer { get; set; }
-        internal bool HasWifiRelay()
+        internal bool HasWifiAlternate()
         {
-            return Type == "hysteria2" && !string.IsNullOrWhiteSpace(WifiNetworkName) &&
-                !string.IsNullOrWhiteSpace(WifiServer);
+            return !string.IsNullOrWhiteSpace(WifiServer) &&
+                (Type == "vless" || (Type == "hysteria2" && !string.IsNullOrWhiteSpace(WifiNetworkName)));
         }
         // Для протоколов по ссылке (vless://, hy2:// ...)
         public string Link { get; set; }
+        // All nodes from one subscription share the same DPAPI-protected source.
+        public string SubscriptionUrlProtected { get; set; }
         // Для OpenVPN / WireGuard / AmneziaWG: файл внутри data\tunnels\<Id>\
         public string ConfigFile { get; set; }
         // OpenVPN

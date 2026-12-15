@@ -14,7 +14,10 @@
 - **Kill switch per app and per site.** Selected apps (Claude Desktop and Claude Code by default) and sites never leave the tunnel. If the VPN drops, Windows Firewall blocks them from going out directly.
 - **OpenVPN without installing OpenVPN.** `.ovpn` files are converted to the OpenVPN client built into sing-box 1.14. Routes and DNS pushed by the server are picked up automatically.
 - After OpenVPN recovers, Hydra ignores timeouts from older connections. A burst of new timeouts triggers a TCP check against services that recently responded through that tunnel. Embedded OpenVPN recovers its own session when other tunnels are enabled. When OpenVPN is the only tunnel, a confirmed failure can trigger auto-reconnect.
-- **Import anything.** `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `hysteria://`, `tuic://`, base64 subscriptions, `.ovpn`, WireGuard / AmneziaWG `.conf`.
+- **Rule editor.** Double-click a rule or press Enter. Separate values with commas or line breaks. Click a route in the table to change it. For app folders, an asterisk matches part of a single folder name.
+- **3x-ui subscriptions.** In Tunnels, select Subscription and paste the standard URL for Base64 or plain-text share links. Choose Refresh subscription in a server's menu to update the feed. Hydra preserves local names and routing rules, and keeps missing servers in the list. The subscription URL is encrypted for the current Windows user. Individual tunnel links remain in the profile, so keep the `data` directory private.
+- **VLESS.** Configure an alternate address for a specific Wi-Fi network or for all networks. XHTTP requires a compatible sing-box core. The `extra` parameter is unsupported.
+- **Configuration imports.** `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `hysteria://`, `tuic://`, base64 subscriptions, `.ovpn`, WireGuard / AmneziaWG `.conf`.
 - **Split DNS.** Domains routed into a tunnel are resolved through that tunnel; direct domains use the system resolver.
 - **Presets.** One-click rules for YouTube, Telegram, Discord, Meta, X, AI services, Russian sites, ads.
 - **Dark, modern UI.** English and Russian.

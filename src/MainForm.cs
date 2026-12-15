@@ -47,10 +47,12 @@ namespace Hydra
         bool updBusy;
         // туннели
         FlowLayoutPanel tunnelList;
+        FlatButton subscriptionButton;
+        bool fetchingSubscription;
         Label tunnelsEmpty;
         // правила
-        DataGridView grid;
-        DataGridViewComboBoxColumn colTarget;
+        RuleGrid grid;
+        readonly List<string> ruleTargets = new List<string>();
         ComboBox cbFinal;
         // защита
         ToggleSwitch tgKill;
@@ -405,7 +407,7 @@ namespace Hydra
                 return;
             }
             healAttempts.Add(now);
-            SaveRules();
+            Save();
             engine.Restart(P, I18n.L("туннель «") + tag + I18n.L("» перестал отвечать"));
         }
 
@@ -699,9 +701,15 @@ namespace Hydra
         {
             var add = new FlatButton(I18n.L("Добавить по ссылке"), Theme.IcLink, ButtonKind.Primary);
             add.Click += (s, e) => AddLinks();
-            var ovpn = new FlatButton("OpenVPN (.ovpn)", Theme.IcFile, ButtonKind.Secondary);
+            subscriptionButton = new FlatButton(I18n.L("Подписка"), Theme.IcGlobe, ButtonKind.Secondary);
+            subscriptionButton.Click += (s, e) =>
+            {
+                string address = Dialogs.Input(this, I18n.L("Подписка 3x-ui"), I18n.L("Вставьте ссылку на подписку со списком серверов (Base64 или обычный текст)."), "");
+                if (!string.IsNullOrWhiteSpace(address)) ImportSubscription(address);
+            };
+            var ovpn = new FlatButton("OpenVPN", Theme.IcFile, ButtonKind.Secondary);
             ovpn.Click += (s, e) => ImportOvpn();
-            var wg = new FlatButton("WireGuard / AmneziaWG (.conf)", Theme.IcFile, ButtonKind.Secondary);
+            var wg = new FlatButton("WG / AWG", Theme.IcFile, ButtonKind.Secondary);
             wg.Click += (s, e) => ImportWg();
 
             var body = new Panel { BackColor = Theme.Bg };
@@ -711,7 +719,17 @@ namespace Hydra
             body.Controls.Add(tunnelList);
             body.Controls.Add(tunnelsEmpty);
             tunnelsEmpty.BringToFront();
-            return Page(I18n.L("Туннели"), I18n.L("Все включённые туннели поднимаются одновременно"), Toolbar(add, ovpn, wg), body);
+            var bar = Toolbar(add, subscriptionButton, ovpn, wg);
+            var formats = new ToolTip();
+            formats.SetToolTip(ovpn, "OpenVPN (.ovpn)");
+            formats.SetToolTip(wg, "WireGuard / AmneziaWG (.conf)");
+            bar.Disposed += (s, e) => formats.Dispose();
+            bar.Resize += (s, e) =>
+            {
+                add.Text = bar.Width < 680 ? I18n.L("Ссылка") : I18n.L("Добавить по ссылке");
+                add.AutoSizeToText();
+            };
+            return Page(I18n.L("Туннели"), I18n.L("Все включённые туннели поднимаются одновременно"), bar, body);
         }
 
         void SizeCards()
@@ -753,14 +771,19 @@ namespace Hydra
         {
             var m = DarkMenu.Create();
             m.Items.Add(I18n.L("Переименовать…"), null, (s, e) => RenameTunnel(t));
+            if (!string.IsNullOrEmpty(t.SubscriptionUrlProtected))
+            {
+                var refresh = m.Items.Add(I18n.L("Обновить подписку"), null, (s, e) => ImportSubscription(Secret.Unprotect(t.SubscriptionUrlProtected)));
+                refresh.Enabled = !fetchingSubscription;
+            }
             if (t.Type == TunnelTypes.OpenVpn)
             {
                 m.Items.Add(I18n.L("Логин и пароль OpenVPN…"), null, (s, e) => SetOvpnCreds(t));
                 m.Items.Add(I18n.L("Драйвер OpenVPN…"), null, (s, e) => SetOvpnDriver(t));
             }
             m.Items.Add(I18n.L("DNS внутри туннеля…"), null, (s, e) => SetTunnelDns(t));
-            if (t.Type == "hysteria2")
-                m.Items.Add(I18n.L("Ретранслятор Wi-Fi…"), null, (s, e) => SetWifiRelay(t));
+            if (t.Type == "hysteria2" || t.Type == "vless")
+                m.Items.Add(WifiPathTitle(t), null, (s, e) => SetWifiRelay(t));
             m.Items.Add(new ToolStripSeparator());
             var del = m.Items.Add(I18n.L("Удалить"), null, (s, e) => DeleteTunnel(t));
             del.ForeColor = Theme.Bad;
@@ -807,7 +830,7 @@ namespace Hydra
         Control BuildRules()
         {
             var add = new FlatButton(I18n.L("Добавить правило"), Theme.IcAdd, ButtonKind.Primary);
-            add.Click += (s, e) => AddRule(new Rule { Target = FirstTunnelOrDirect() });
+            add.Click += (s, e) => EditRule(-1);
             var presets = new FlatButton(I18n.L("Шаблоны"), Theme.IcTemplate, ButtonKind.Secondary);
             var pm = DarkMenu.Create();
             foreach (var pr in Presets)
@@ -821,103 +844,91 @@ namespace Hydra
                 });
             }
             presets.Click += (s, e) => pm.Show(presets, new Point(0, presets.Height + 2));
-            var up = new FlatButton(I18n.L("Выше"), Theme.IcUp, ButtonKind.Secondary);
+            var edit = new FlatButton(I18n.L("Изменить"), Theme.IcEdit, ButtonKind.Secondary);
+            var up = new FlatButton("", Theme.IcUp, ButtonKind.Secondary);
+            var down = new FlatButton("", Theme.IcDown, ButtonKind.Secondary);
+            var del = new FlatButton("", Theme.IcDelete, ButtonKind.Danger);
+            edit.Click += (s, e) => EditSelectedRule();
             up.Click += (s, e) => MoveRule(-1);
-            var down = new FlatButton(I18n.L("Ниже"), Theme.IcDown, ButtonKind.Secondary);
             down.Click += (s, e) => MoveRule(1);
-            var del = new FlatButton(I18n.L("Удалить"), Theme.IcDelete, ButtonKind.Danger);
-            del.Click += (s, e) => { if (grid.CurrentRow != null) { grid.Rows.Remove(grid.CurrentRow); SaveRules(); } };
+            del.Click += (s, e) => DeleteRule();
 
-            grid = new DataGridView
+            var tools = new Panel { Dock = DockStyle.Top, Height = 52 };
+            var tips = new ToolTip();
+            tools.Disposed += (s, e) => { tips.Dispose(); pm.Dispose(); };
+            tips.SetToolTip(edit, edit.AccessibleName = I18n.L("Изменить") + " (Enter)");
+            tips.SetToolTip(up, up.AccessibleName = I18n.L("Выше") + " (Alt+↑)");
+            tips.SetToolTip(down, down.AccessibleName = I18n.L("Ниже") + " (Alt+↓)");
+            tips.SetToolTip(del, del.AccessibleName = I18n.L("Удалить") + " (Del)");
+            tools.Controls.AddRange(new Control[] { add, presets, edit, up, down, del });
+            presets.Left = add.Right + 8;
+            int editWidth = edit.Width;
+            tools.Resize += (s, e) =>
             {
-                Dock = DockStyle.Fill,
-                AllowUserToAddRows = false,
-                AllowUserToResizeRows = false,
-                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-                MultiSelect = false,
+                del.Left = tools.Width - del.Width;
+                down.Left = del.Left - down.Width - 16;
+                up.Left = down.Left - up.Width - 6;
+                bool compact = up.Left - editWidth - 8 < presets.Right + 16;
+                edit.Text = compact ? "" : I18n.L("Изменить");
+                edit.Width = compact ? up.Width : editWidth;
+                edit.Left = up.Left - edit.Width - 8;
             };
-            Theme.StyleGrid(grid);
-            grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "", Width = 48 });
-            var colKind = new DataGridViewComboBoxColumn { HeaderText = I18n.L("ЧТО"), Width = 190, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
-            foreach (var k in RuleKinds.All) colKind.Items.Add(k[1]);
-            grid.Columns.Add(colKind);
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = I18n.L("ЗНАЧЕНИЯ (ЧЕРЕЗ ЗАПЯТУЮ)"), AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-            colTarget = new DataGridViewComboBoxColumn { HeaderText = I18n.L("КУДА"), Width = 190, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
-            grid.Columns.Add(colTarget);
-            grid.CurrentCellDirtyStateChanged += (s, e) => { if (grid.IsCurrentCellDirty && !(grid.CurrentCell is DataGridViewTextBoxCell)) grid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            grid.CellValueChanged += (s, e) => SaveRules();
-            grid.UserDeletedRow += (s, e) => SaveRules();
-            grid.DataError += (s, e) => { e.ThrowException = false; };
-            grid.EditingControlShowing += (s, e) =>
-            {
-                e.Control.BackColor = Theme.Surface2; e.Control.ForeColor = Theme.Text;
-                var cb = e.Control as ComboBox;
-                if (cb != null) cb.FlatStyle = FlatStyle.Flat;
-            };
-            grid.CellPainting += PaintRuleCell;
 
-            var gridCard = new Card { Padding = new Padding(10) };
+            grid = new RuleGrid();
+            Action updateActions = () =>
+            {
+                int i = grid.CurrentRow == null ? -1 : grid.CurrentRow.Index;
+                edit.Enabled = del.Enabled = i >= 0;
+                up.Enabled = i > 0;
+                down.Enabled = i >= 0 && i < grid.Rows.Count - 1;
+            };
+            grid.CurrentCellChanged += (s, e) => updateActions();
+            grid.RowsAdded += (s, e) => updateActions();
+            grid.RowsRemoved += (s, e) => updateActions();
+            updateActions();
+            grid.CellMouseClick += (s, e) =>
+            {
+                if (e.RowIndex < 0 || e.Button != MouseButtons.Left) return;
+                if (e.ColumnIndex == 0) ToggleRule(e.RowIndex);
+                if (e.ColumnIndex == 3) ChooseRoute(e.RowIndex);
+            };
+            grid.CellMouseDoubleClick += (s, e) =>
+            {
+                if (e.RowIndex >= 0 && e.Button == MouseButtons.Left && (e.ColumnIndex == 1 || e.ColumnIndex == 2))
+                    EditRule(e.RowIndex);
+            };
+            grid.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.F2) EditSelectedRule();
+                else if (e.KeyCode == Keys.Space && grid.CurrentRow != null) ToggleRule(grid.CurrentRow.Index);
+                else if (e.KeyCode == Keys.Delete) DeleteRule();
+                else if (e.Alt && e.KeyCode == Keys.Up) MoveRule(-1);
+                else if (e.Alt && e.KeyCode == Keys.Down) MoveRule(1);
+                else return;
+                e.SuppressKeyPress = true;
+            };
+
+            var gridCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 8) };
             gridCard.Controls.Add(grid);
-
-            var bottom = new Card { Dock = DockStyle.Bottom, Height = 70, Padding = new Padding(18, 0, 18, 0) };
-            var lbl = new Label { Text = I18n.L("Весь остальной трафик"), AutoSize = true, Font = Theme.UiSemi(10f), ForeColor = Theme.Text, Location = new Point(18, 24), BackColor = Color.Transparent };
-            cbFinal = new DarkCombo { Width = 240, Location = new Point(228, 20) };
+            var bottom = new Card { Dock = DockStyle.Bottom, Height = 76 };
+            var lbl = new Label { Text = I18n.L("Весь остальной трафик"), AutoSize = true, Font = Theme.UiSemi(10f), ForeColor = Theme.Text, Location = new Point(18, 13) };
+            var hint = Hint(I18n.L("Если ни одно правило не подошло"));
+            hint.Location = new Point(19, 39);
+            cbFinal = new DarkCombo { Width = 224, ItemHeight = 28 };
+            bottom.Resize += (s, e) => cbFinal.Location = new Point(bottom.Width - cbFinal.Width - 20, (bottom.Height - cbFinal.Height) / 2);
             cbFinal.SelectedIndexChanged += (s, e) =>
             {
                 if (loading || cbFinal.SelectedItem == null) return;
                 P.Final = FromTargetLabel((string)cbFinal.SelectedItem);
                 Save(); RefreshHome();
             };
-            var hint = Hint(I18n.L("Проверяются сверху вниз, срабатывает первое подходящее правило."));
-            hint.Location = new Point(490, 18);
-            bottom.Resize += (s, e) => hint.MaximumSize = new Size(Math.Max(120, bottom.Width - 510), 0);
             bottom.Controls.Add(lbl); bottom.Controls.Add(cbFinal); bottom.Controls.Add(hint);
 
             var body = new Panel { BackColor = Theme.Bg };
-            gridCard.Dock = DockStyle.Fill;
             body.Controls.Add(gridCard);
             body.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 12, BackColor = Theme.Bg });
             body.Controls.Add(bottom);
-            return Page(I18n.L("Правила"), I18n.L("Что куда направлять: домены, IP, программы, порты"), Toolbar(add, presets, up, down, del), body);
-        }
-
-        void PaintRuleCell(object sender, DataGridViewCellPaintingEventArgs e)
-        {
-            if (e.RowIndex < 0) return;
-            if (e.ColumnIndex == 0)
-            {
-                e.PaintBackground(e.CellBounds, true);
-                bool on = e.Value is bool && (bool)e.Value;
-                var g = e.Graphics; Theme.Hq(g);
-                var r = new RectangleF(e.CellBounds.X + (e.CellBounds.Width - 18) / 2f, e.CellBounds.Y + (e.CellBounds.Height - 18) / 2f, 18, 18);
-                using (var path = Theme.Round(r, 5))
-                {
-                    if (on) using (var br = new LinearGradientBrush(r, Theme.Accent, Theme.Accent2, 45f)) g.FillPath(br, path);
-                    else using (var br = new SolidBrush(Theme.Surface2)) g.FillPath(br, path);
-                    using (var pen = new Pen(on ? Theme.Accent : Theme.Border)) g.DrawPath(pen, path);
-                }
-                if (on)
-                    using (var pen = new Pen(Color.FromArgb(8, 10, 18), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        g.DrawLines(pen, new[] { new PointF(r.X + 4.5f, r.Y + 9.5f), new PointF(r.X + 7.8f, r.Y + 12.8f), new PointF(r.X + 13.8f, r.Y + 5.8f) });
-                e.Handled = true;
-            }
-            else if (e.ColumnIndex == 3)
-            {
-                // «Куда» рисуем плашкой
-                e.PaintBackground(e.CellBounds, true);
-                string v = e.Value as string ?? "";
-                var g = e.Graphics; Theme.Hq(g);
-                Color c = v == DirectLabel ? Theme.Good : v == BlockLabel ? Theme.Bad : Theme.Accent;
-                using (var f = Theme.UiSemi(9f))
-                {
-                    var sz = g.MeasureString(v, f);
-                    var r = new RectangleF(e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 24) / 2f, Math.Min(sz.Width + 18, e.CellBounds.Width - 16), 24);
-                    using (var path = Theme.Round(r, 12))
-                    using (var br = new SolidBrush(Theme.Alpha(c, 38))) g.FillPath(br, path);
-                    using (var br = new SolidBrush(Theme.Mix(c, Color.White, 0.25f))) g.DrawString(v, f, br, new RectangleF(r.X + 9, r.Y + 4, r.Width - 12, 18), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
-                }
-                e.Handled = true;
-            }
+            return Page(I18n.L("Правила"), I18n.L("Правила проверяются сверху вниз. Срабатывает первое совпадение."), tools, body);
         }
 
         // ======================= защита (kill switch) =======================
@@ -1115,7 +1126,7 @@ namespace Hydra
             var tgHeal = new ToggleSwitch();
             tgHeal.SetSilently(P.AutoReconnect);
             tgHeal.CheckedChanged += (s, e) => { P.AutoReconnect = tgHeal.Checked; Save(); };
-            AddRow(tl, I18n.L("Автопереподключение"), tgHeal, I18n.L("Hysteria2 проверяет оба пути на выбранном Wi-Fi. Встроенный OpenVPN восстанавливает свою сессию отдельно, пока включены другие туннели."));
+            AddRow(tl, I18n.L("Автопереподключение"), tgHeal, I18n.L("Hydra проверяет оба настроенных пути на выбранном Wi-Fi. Встроенный OpenVPN восстанавливает свою сессию отдельно, пока включены другие туннели."));
 
             var folder = new FlatButton(I18n.L("Открыть папку Hydra"), Theme.IcFolder, ButtonKind.Secondary);
             folder.Click += (s, e) => Process.Start("explorer.exe", "\"" + AppPaths.BaseDir + "\"");
@@ -1409,14 +1420,14 @@ namespace Hydra
 
         void RefreshTargets()
         {
-            if (colTarget == null || cbFinal == null) return;
+            if (cbFinal == null) return;
             bool was = loading; loading = true;
             var names = new List<string> { DirectLabel, BlockLabel };
             foreach (var t in P.Tunnels) names.Add(t.Name);
             foreach (var r in P.Rules) { string l = ToTargetLabel(r.Target); if (!names.Contains(l)) names.Add(l); }
 
-            colTarget.Items.Clear();
-            foreach (var n in names) colTarget.Items.Add(n);
+            ruleTargets.Clear();
+            ruleTargets.AddRange(names);
 
             cbFinal.Items.Clear();
             cbRuleSetDetour.Items.Clear();
@@ -1446,38 +1457,78 @@ namespace Hydra
 
         void LoadRules()
         {
-            bool was = loading; loading = true;
             RefreshTargets();
             grid.Rows.Clear();
             foreach (var r in P.Rules)
-                grid.Rows.Add(r.Enabled, RuleKinds.Display(r.Kind), r.Values, ToTargetLabel(r.Target));
-            loading = was;
+                grid.SetRule(grid.Rows.Add(), r, ToTargetLabel(r.Target));
         }
 
-        void SaveRules()
+        void UpdateRule(int index, Rule r)
         {
-            if (loading) return;
-            var list = new List<Rule>();
-            foreach (DataGridViewRow row in grid.Rows)
-            {
-                list.Add(new Rule
-                {
-                    Enabled = row.Cells[0].Value is bool && (bool)row.Cells[0].Value,
-                    Kind = RuleKinds.FromDisplay(row.Cells[1].Value as string),
-                    Values = (row.Cells[2].Value as string) ?? "",
-                    Target = FromTargetLabel((row.Cells[3].Value as string) ?? DirectLabel),
-                });
-            }
-            P.Rules = list;
+            P.Rules[index] = r;
+            grid.SetRule(index, r, ToTargetLabel(r.Target));
             Save();
+        }
+
+        void ToggleRule(int i)
+        {
+            var rule = P.Rules[i];
+            rule.Enabled = !rule.Enabled;
+            UpdateRule(i, rule);
+        }
+
+        void ChooseRoute(int i)
+        {
+            var menu = DarkMenu.Create();
+            var rule = P.Rules[i];
+            foreach (var label in ruleTargets)
+            {
+                string target = FromTargetLabel(label);
+                var item = menu.Items.Add(label, null, (s, e) =>
+                {
+                    rule.Target = target;
+                    UpdateRule(i, rule);
+                });
+                if (rule.Target == target) item.ForeColor = Theme.Accent;
+            }
+            menu.Closed += (s, e) => menu.Dispose();
+            var cell = grid.GetCellDisplayRectangle(3, i, true);
+            menu.Show(grid, new Point(cell.Left + 8, cell.Bottom));
+        }
+
+        void DeleteRule()
+        {
+            if (grid.CurrentRow == null) return;
+            int i = grid.CurrentRow.Index;
+            P.Rules.RemoveAt(i);
+            grid.Rows.RemoveAt(i);
+            Save();
+        }
+
+        void EditSelectedRule()
+        {
+            if (grid.CurrentRow != null) EditRule(grid.CurrentRow.Index);
+        }
+
+        void EditRule(int index)
+        {
+            bool add = index < 0;
+            var rule = add ? new Rule { Target = FirstTunnelOrDirect() } : P.Rules[index];
+            var draft = Dialogs.EditRule(this, rule, add, ruleTargets, ToTargetLabel(rule.Target));
+            if (draft == null) return;
+            draft.Target = FromTargetLabel(draft.Target);
+            if (add) AddRule(draft);
+            else UpdateRule(index, draft);
+            grid.Focus();
         }
 
         void AddRule(Rule r)
         {
             P.Rules.Add(r);
-            LoadRules();
+            int i = grid.Rows.Add();
+            grid.SetRule(i, r, ToTargetLabel(r.Target));
+            grid.CurrentCell = grid.Rows[i].Cells[2];
             Save();
-            if (grid.Rows.Count > 0) grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells[2];
         }
 
         void MoveRule(int d)
@@ -1485,8 +1536,10 @@ namespace Hydra
             if (grid.CurrentRow == null) return;
             int i = grid.CurrentRow.Index, j = i + d;
             if (j < 0 || j >= P.Rules.Count) return;
-            var r = P.Rules[i]; P.Rules[i] = P.Rules[j]; P.Rules[j] = r;
-            LoadRules(); Save();
+            var r = P.Rules[i];
+            P.Rules[i] = P.Rules[j];
+            grid.SetRule(i, P.Rules[i], ToTargetLabel(P.Rules[i].Target));
+            UpdateRule(j, r);
             grid.CurrentCell = grid.Rows[j].Cells[2];
         }
 
@@ -1509,14 +1562,85 @@ namespace Hydra
         }
 
         // ======================= действия с туннелями =======================
+        void ImportSubscription(string address)
+        {
+            if (fetchingSubscription) return;
+            Uri url;
+            if (string.IsNullOrWhiteSpace(address) || address.IndexOfAny(new[] { '\r', '\n' }) >= 0 ||
+                !Uri.TryCreate(address, UriKind.Absolute, out url) || (url.Scheme != "https" && url.Scheme != "http") || url.UserInfo.Length != 0)
+            {
+                MessageBox.Show(this, I18n.L("Введите ссылку на подписку 3x-ui (https://…)."), AppName);
+                return;
+            }
+            if (url.Scheme == "http" && !url.IsLoopback &&
+                MessageBox.Show(this, I18n.L("По HTTP ключи передаются без шифрования. Загрузить подписку с этого сервера?") + "\n" + url.Authority,
+                    AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+
+            string core = AppPaths.SingBox(P);
+            fetchingSubscription = true;
+            subscriptionButton.Enabled = false;
+            subscriptionButton.Text = I18n.L("Загрузка…");
+            var worker = new System.Threading.Thread(() =>
+            {
+                Subscription sub = null;
+                string error = I18n.L("Не удалось загрузить подписку. Проверьте адрес и соединение.");
+                try { sub = Subscription.Fetch(url, core); }
+                catch (InvalidDataException) { error = I18n.L("Нет поддерживаемых серверов. Используйте обычную ссылку 3x-ui (Base64 или текст), без JSON и Clash."); }
+                catch (System.Net.WebException ex)
+                {
+                    using (var response = ex.Response as System.Net.HttpWebResponse)
+                        if (response != null) error += " HTTP " + (int)response.StatusCode;
+                }
+                catch (Exception) { } // URLs and response data may contain private credentials.
+                Ui(() =>
+                {
+                    fetchingSubscription = false;
+                    subscriptionButton.Enabled = true;
+                    subscriptionButton.Text = I18n.L("Подписка");
+                    if (sub == null) { MessageBox.Show(this, error, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    bool first = P.Tunnels.Count == 0;
+                    try
+                    {
+                        var next = new ProfileStore { Profile = Json.Deserialize<Profile>(Json.Serialize(P)) };
+                        sub.Merge(next.Profile, url.GetLeftPart(UriPartial.Query));
+                        if (first && next.Profile.Final == "direct" && next.Profile.Rules.Count == 0)
+                            next.Profile.Final = next.Profile.Tunnels[0].Name;
+                        next.Save();
+                        store.Profile = next.Profile;
+                    }
+                    catch (Exception)
+                    {
+                        MessageBox.Show(this, I18n.L("Не удалось сохранить подписку. Профиль не изменён."), AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    LoadTunnels();
+                    LoadRules();
+                    string result = string.Format(I18n.L("Новых серверов — {0}. Обновлено — {1}."), sub.Added, sub.Updated);
+                    if (sub.Skipped > 0) result += "\n" + string.Format(I18n.L("Пропущено неподдерживаемых строк — {0}."), sub.Skipped);
+                    if (sub.Missing > 0) result += "\n" + string.Format(I18n.L("Отсутствуют в новой подписке и сохранены в Hydra — {0}."), sub.Missing);
+                    if (state != "stopped" && sub.Added + sub.Updated > 0)
+                        result += "\n" + I18n.L("Изменения вступят в силу при следующем подключении.");
+                    MessageBox.Show(this, result, I18n.L("Подписка 3x-ui"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            });
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
         void AddLinks()
         {
-            string text = Dialogs.MultiLine(this, I18n.L("Добавить по ссылке"), I18n.L("Вставьте одну или несколько ссылок (по одной на строку) или подписку в base64:\nvless://  vmess://  trojan://  ss://  hy2://  hysteria://  tuic://"));
+            string text = Dialogs.MultiLine(this, I18n.L("Добавить по ссылке"), I18n.L("Вставьте ссылку на подписку 3x-ui, список ссылок на серверы или Base64."));
             if (string.IsNullOrWhiteSpace(text)) return;
             text = text.Trim();
+            if (text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                ImportSubscription(text);
+                return;
+            }
             string dec;
             if (!text.Contains("://") && LinkParser.TryB64(text, out dec) && dec.Contains("://")) text = dec;
 
+            var xhttp = LinkParser.XhttpSupport(AppPaths.SingBox(P));
             int ok = 0, before = P.Tunnels.Count;
             var errors = new List<string>();
             foreach (var raw in text.Split('\n'))
@@ -1525,7 +1649,7 @@ namespace Hydra
                 if (line.Length == 0) continue;
                 try
                 {
-                    var pl = LinkParser.Parse(line);
+                    var pl = LinkParser.ParseForImport(line, xhttp);
                     P.Tunnels.Add(new Tunnel { Name = P.UniqueName(pl.Name), Type = pl.Type, Link = line, Server = pl.Server });
                     ok++;
                 }
@@ -1635,17 +1759,20 @@ namespace Hydra
             t.DnsServer = v; Save();
         }
 
+        static string WifiPathTitle(Tunnel t) { return I18n.L(t.Type == "vless" ? "Запасной адрес VLESS…" : "Ретранслятор Wi-Fi…"); }
+
         void SetWifiRelay(Tunnel t)
         {
-            string title = I18n.L("Ретранслятор Wi-Fi…");
-            string network = Dialogs.Input(this, title, I18n.L("Имя сети Wi-Fi в Windows. Оставьте пустым, чтобы отключить ретранслятор."), t.WifiNetworkName);
+            string title = WifiPathTitle(t);
+            bool vless = t.Type == "vless";
+            string network = Dialogs.Input(this, title, I18n.L(vless ? "Имя Wi-Fi в Windows. Пустое поле — использовать запасной адрес в любой сети." : "Имя сети Wi-Fi в Windows. Оставьте пустым, чтобы использовать только основной адрес."), t.WifiNetworkName);
             if (network == null) return;
             string host = "";
-            if (network.Length > 0)
+            if (vless || network.Length > 0)
             {
-                host = Dialogs.Input(this, title, I18n.L("Адрес UDP-ретранслятора. Порт берётся из ссылки Hysteria2."), t.WifiServer);
+                host = Dialogs.Input(this, title, I18n.L(vless ? "Запасной адрес того же сервера VLESS. Оставьте пустым, чтобы отключить переключение." : "Адрес UDP-ретранслятора. Порт берётся из ссылки Hysteria2."), t.WifiServer);
                 if (host == null) return;
-                if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
+                if (!(vless && host.Length == 0) && Uri.CheckHostName(host) == UriHostNameType.Unknown)
                 {
                     MessageBox.Show(this, I18n.L("Введите доменное имя или IP-адрес."), AppName); return;
                 }
@@ -1658,7 +1785,7 @@ namespace Hydra
         // ======================= подключение =======================
         void Connect()
         {
-            SaveRules();
+            Save();
             if (AppPaths.SingBox(P) == null)
             {
                 // Ядра ещё нет: показываем загрузку на главной
@@ -1723,7 +1850,7 @@ namespace Hydra
         {
             try
             {
-                SaveRules();
+                Save();
                 BuildResult res;
                 string path = Engine.WriteConfig(P, false, out res);
                 foreach (var w in res.Warnings) AppendLog("! " + w);

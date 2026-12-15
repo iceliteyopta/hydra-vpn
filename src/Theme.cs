@@ -133,7 +133,7 @@ namespace Hydra
         {
             g.BackgroundColor = Surface;
             g.BorderStyle = BorderStyle.None;
-            g.GridColor = Border;
+            g.GridColor = Mix(Surface, Border, 0.65f);
             g.EnableHeadersVisualStyles = false;
             g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
@@ -142,17 +142,18 @@ namespace Hydra
             g.ColumnHeadersDefaultCellStyle.Font = UiSemi(9f);
             g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Surface;
             g.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
-            g.ColumnHeadersHeight = 36;
+            g.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
+            g.ColumnHeadersHeight = 40;
             g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             g.DefaultCellStyle.BackColor = Surface;
             g.DefaultCellStyle.ForeColor = Text;
-            g.DefaultCellStyle.SelectionBackColor = Alpha(Accent, 45);
+            // A partial repaint after scrolling must cover the previous row completely.
+            g.DefaultCellStyle.SelectionBackColor = Mix(Surface, Accent, 0.12f);
             g.DefaultCellStyle.SelectionForeColor = Text;
             g.DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
             g.DefaultCellStyle.Font = Ui(9.5f);
-            g.RowTemplate.Height = 38;
+            g.RowTemplate.Height = 44;
             g.RowHeadersVisible = false;
-            g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(21, 26, 42);
         }
     }
 }

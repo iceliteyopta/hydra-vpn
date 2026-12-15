@@ -4,6 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Hydra;
@@ -93,8 +96,146 @@ internal static class WindowsRegression
 
     static void Press(Control control)
     {
-        Check(control != null, "log button missing");
+        Check(control != null, "button missing");
         typeof(Control).GetMethod("OnClick", Private).Invoke(control, new object[] { EventArgs.Empty });
+    }
+
+    static void InvokeEditor(MainForm form, string button, Action<Form> edit)
+    {
+        bool invoked = false;
+        Exception error = null;
+        using (var timer = new System.Windows.Forms.Timer { Interval = 40 })
+        {
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                var dialog = Application.OpenForms.Cast<Form>().First(f => f != form);
+                try { invoked = true; edit(dialog); }
+                catch (Exception ex) { error = ex; }
+                finally { if (dialog.DialogResult == DialogResult.None) dialog.DialogResult = DialogResult.Cancel; }
+            };
+            timer.Start();
+            Press(FindText(form, I18n.L(button)));
+        }
+        if (error != null) throw error;
+        Check(invoked, "editor did not open");
+    }
+
+    static void RulesUi(ProfileStore fixture)
+    {
+        var p = fixture.Profile;
+        p.Tunnels.Add(new Tunnel { Name = "Example", Type = "vless" });
+        for (int i = 0; i < 17; i++)
+            p.Rules.Add(new Rule { Kind = "ip_cidr", Values = "192.0.2." + i, Target = "direct" });
+        fixture.Save();
+        using (var form = new MainForm())
+        {
+            form.StartPosition = FormStartPosition.Manual;
+            form.Location = new Point(-4000, 0);
+            form.ShowInTaskbar = false;
+            form.Size = form.MinimumSize;
+            form.Show();
+            form.ShowPageForTest("rules");
+            Application.DoEvents();
+            var grid = (DataGridView)typeof(MainForm).GetField("grid", Private).GetValue(form);
+            Check(grid.DefaultCellStyle.SelectionBackColor.A == 255, "selection lets stale text show through");
+            Check(grid.Columns.Cast<DataGridViewColumn>().All(c => c.SortMode == DataGridViewColumnSortMode.NotSortable), "route order is sortable");
+            grid.CurrentCell = grid.Rows[16].Cells[2];
+            string before = File.ReadAllText(AppPaths.ProfileFile);
+            InvokeEditor(form, "Добавить правило", dialog =>
+            {
+                var tb = dialog.Controls.Find("ruleValues", true).Single();
+                tb.Text = ", ;  ";
+                Press(FindText(dialog, I18n.L("Добавить правило")));
+                Check(dialog.DialogResult == DialogResult.None, "accepted empty rule");
+                tb.Text = "cancel.example";
+                Press(FindText(dialog, I18n.L("Отмена")));
+            });
+            Check(File.ReadAllText(AppPaths.ProfileFile) == before && grid.Rows.Count == 17, "cancel changed profile");
+            InvokeEditor(form, "Добавить правило", dialog =>
+            {
+                ((ComboBox)dialog.Controls.Find("ruleKind", true).Single()).SelectedItem = RuleKinds.Display("domain");
+                dialog.Controls.Find("ruleValues", true).Single().Text = "a.example\r\nb.example";
+                Press(FindText(dialog, I18n.L("Добавить правило")));
+            });
+            Application.DoEvents();
+            var added = ProfileStore.Load().Profile.Rules.Last();
+            Check(grid.CurrentRow.Index == 17 && grid.CurrentRow.Displayed && added.Kind == "domain" &&
+                added.Target == "Example" && added.Values == "a.example\r\nb.example", "new row lost or not visible");
+            InvokeEditor(form, "Изменить", dialog =>
+            {
+                ((ComboBox)dialog.Controls.Find("ruleTarget", true).Single()).SelectedItem = I18n.L("Напрямую");
+                dialog.Controls.Find("ruleValues", true).Single().Text = "edited.example";
+                Press(FindText(dialog, I18n.L("Сохранить")));
+            });
+            typeof(MainForm).GetMethod("MoveRule", Private).Invoke(form, new object[] { -1 });
+            typeof(MainForm).GetMethod("ToggleRule", Private).Invoke(form, new object[] { 16 });
+            var changed = ProfileStore.Load().Profile.Rules[16];
+            Check(!changed.Enabled && changed.Values == "edited.example" && changed.Target == "direct", "edit/move/toggle lost");
+            typeof(MainForm).GetMethod("DeleteRule", Private).Invoke(form, null);
+            var restored = ProfileStore.Load().Profile.Rules;
+            Check(restored.Count == 17 && restored.Last().Values == "192.0.2.16", "delete changed routing order");
+            form.ForceClose();
+        }
+        Console.WriteLine("PASS rule selection, empty input, cancel, add, edit, move, toggle, delete and reopen");
+    }
+
+    static void Subscriptions()
+    {
+        const string first = "vless://11111111-2222-3333-4444-555555555555@a.example:443?security=tls&type=ws#A";
+        const string second = "hysteria2://example@b.example:443?sni=b.example#B";
+        var type = typeof(MainForm).Assembly.GetType("Hydra.Subscription", true);
+        var fetch = type.GetMethod("Fetch", BindingFlags.Static | BindingFlags.NonPublic);
+        var merge = type.GetMethod("Merge", Private);
+        var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        try
+        {
+            string url = "http://" + server.LocalEndpoint + "/sub/fixture";
+            var store = new ProfileStore { Profile = new Profile() };
+            Action<string> refresh = body =>
+            {
+                var serving = System.Threading.Tasks.Task.Factory.StartNew(() =>
+                {
+                    using (var client = server.AcceptTcpClient())
+                    using (var stream = client.GetStream())
+                    using (var reader = new StreamReader(stream))
+                    {
+                        string headers = "", line;
+                        while (!string.IsNullOrEmpty(line = reader.ReadLine())) headers += line + "\n";
+                        byte[] payload = Encoding.UTF8.GetBytes(body);
+                        byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + payload.Length + "\r\n\r\n");
+                        stream.Write(header, 0, header.Length);
+                        stream.Write(payload, 0, payload.Length);
+                        Check(headers.Contains("GET /sub/fixture ") && headers.Contains("text/plain") && !headers.Contains("text/html"), "wrong subscription request");
+                    }
+                });
+                var result = fetch.Invoke(null, new object[] { new Uri(url), null });
+                serving.Wait();
+                merge.Invoke(result, new object[] { store.Profile, url });
+            };
+            string unsupported = first.Replace("type=ws", "type=xhttp").Replace("#A", "#XHTTP");
+            refresh(Convert.ToBase64String(Encoding.UTF8.GetBytes(first + "\n" + second + "\n" + first + "\n" + unsupported + "\nunsupported://test")));
+            Check(store.Profile.Tunnels.Count == 2, "subscription duplicate or missing node");
+            var a = store.Profile.Tunnels[0];
+            a.Enabled = false;
+            a.Name = "Pinned";
+            store.Profile.Rules.Add(new Rule { Target = a.Name, Values = "example.org" });
+            store.Save();
+            Check(!File.ReadAllText(AppPaths.ProfileFile).Contains("/sub/fixture"), "subscription URL saved in plain text");
+            store = ProfileStore.Load();
+            refresh(second.Replace("#B", "#New") + "\r\n" + first.Replace("11111111", "22222222"));
+            var updated = store.Profile.Find("Pinned");
+            Check(store.Profile.Tunnels.Count == 2 && !updated.Enabled && updated.Id == a.Id && updated.Link.Contains("22222222") &&
+                store.Profile.Find("B").Link.EndsWith("#New") && store.Profile.Rules[0].Target == "Pinned", "refresh lost node identity");
+            refresh(second.Replace("#B", "#New"));
+            Check(store.Profile.Tunnels.Count == 2, "partial response deleted a route");
+            try { refresh("<html>login required</html>"); throw new Exception("accepted HTML"); }
+            catch (TargetInvocationException e) { Check(e.InnerException is InvalidDataException, "unexpected response error"); }
+            Check(store.Profile.Tunnels.Count == 2, "failed response damaged profile");
+            Console.WriteLine("PASS loopback subscription, base64, text, deduplication, refresh, preserved IDs, missing nodes, invalid page");
+        }
+        finally { server.Stop(); }
     }
 
     static void LogUi(bool benchmark)
@@ -168,6 +309,7 @@ internal static class WindowsRegression
             if (!bench && !args.Contains("--cancel-only")) ProfileWrites(store);
             if (!bench) Lifecycle(store.Profile);
             if (!args.Contains("--cancel-only")) LogUi(bench);
+            if (!bench && !args.Contains("--cancel-only")) { RulesUi(store); Subscriptions(); }
             Console.WriteLine("PASS"); return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

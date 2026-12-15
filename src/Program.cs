@@ -267,6 +267,12 @@ namespace Hydra
             };
 
             var p = new Profile();
+            var xhttp = LinkParser.Parse("vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&type=splithttp&path=%2Fedge&host=edge.example.com&mode=stream-one");
+            var transport = (Dictionary<string, object>)xhttp.Outbound["transport"];
+            bool xhttpOk = (string)transport["type"] == "xhttp" && (string)transport["path"] == "/edge" &&
+                (string)transport["host"] == "edge.example.com" && (string)transport["mode"] == "stream-one";
+            log.AppendLine((xhttpOk ? "OK   " : "FAIL ") + "XHTTP link parameters");
+            if (!xhttpOk) fails++;
             // Both selector members must still authenticate the original VPN endpoint.
             var hy = LinkParser.Parse("hy2://example@198.51.100.9:443?obfs=salamander&obfs-password=test");
             var paths = new TunnelPaths("Test VPN", new HashSet<string> { "Test VPN · relay" });

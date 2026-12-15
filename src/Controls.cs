@@ -460,23 +460,22 @@ namespace Hydra
             using (var br = new SolidBrush(Theme.Alpha(dot, 50))) g.FillEllipse(br, 14, Height / 2f - 10, 20, 20);
             using (var br = new SolidBrush(dot)) g.FillEllipse(br, 19, Height / 2f - 5, 10, 10);
 
-            using (var f = Theme.UiSemi(11.5f))
-            using (var br = new SolidBrush(en ? Theme.Text : Theme.Muted))
-                g.DrawString(Tunnel.Name, f, br, 46, 14);
-            float nameW;
-            using (var f = Theme.UiSemi(11.5f)) nameW = g.MeasureString(Tunnel.Name, f).Width;
-
-            // плашка протокола
+            // Panel remarks may be much longer than the card. Reserve space for the controls.
+            using (var name = Theme.UiSemi(11.5f))
             using (var f = Theme.UiSemi(8f))
+            using (var format = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             {
                 var sz = g.MeasureString(Protocol, f);
+                float nameW = Math.Min(g.MeasureString(Tunnel.Name, name).Width, Math.Max(12, Toggle.Left - 78 - sz.Width));
+                using (var br = new SolidBrush(en ? Theme.Text : Theme.Muted))
+                    g.DrawString(Tunnel.Name, name, br, new RectangleF(46, 14, nameW, 28), format);
                 var pr = new RectangleF(46 + nameW + 8, 17, sz.Width + 12, 20);
                 using (var path = Theme.Round(pr, 10))
                 using (var br = new SolidBrush(Theme.Alpha(Theme.Accent2, 40))) g.FillPath(br, path);
                 using (var br = new SolidBrush(Theme.Mix(Theme.Accent2, Color.White, 0.35f))) g.DrawString(Protocol, f, br, pr.X + 6, pr.Y + 2);
             }
 
-            string sub = (Tunnel.Server ?? "") + (string.IsNullOrEmpty(Status) ? "" : "   ·   " + Status);
+            string sub = (Tunnel.Server ?? "") + (string.IsNullOrEmpty(Tunnel.SubscriptionUrlProtected) ? "" : "   ·   3x-ui") + (string.IsNullOrEmpty(Status) ? "" : "   ·   " + Status);
             using (var f = Theme.Ui(9f))
             using (var br = new SolidBrush(Theme.Muted))
                 g.DrawString(sub, f, br, new RectangleF(46, 42, Math.Max(10, Toggle.Left - 56), 20), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
@@ -516,9 +515,10 @@ namespace Hydra
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if (m.Msg == 0x000F) // WM_PAINT: перерисовываем рамку и кнопку целиком
+            bool print = (m.Msg == 0x0317 || m.Msg == 0x0318) && m.WParam != IntPtr.Zero;
+            if (m.Msg == 0x000F || print) // WM_PAINT, WM_PRINT, WM_PRINTCLIENT
             {
-                using (var g = Graphics.FromHwnd(Handle))
+                using (var g = print ? Graphics.FromHdc(m.WParam) : Graphics.FromHwnd(Handle))
                 {
                     Theme.Hq(g);
                     var parentBack = Parent != null ? Parent.BackColor : Theme.Bg;
@@ -532,7 +532,8 @@ namespace Hydra
                     }
                     string text = SelectedItem != null ? Convert.ToString(SelectedItem) : "";
                     using (var br = new SolidBrush(Enabled ? Theme.Text : Theme.Muted))
-                        g.DrawString(text, Font, br, new RectangleF(9, (Height - Font.Height) / 2f - 1, Width - 36, Font.Height + 4), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
+                    using (var format = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                        g.DrawString(text, Font, br, new RectangleF(9, (Height - Font.Height) / 2f - 1, Width - 36, Font.Height + 4), format);
                     using (var f = Theme.Icon(8f))
                     using (var br = new SolidBrush(Theme.Muted))
                         g.DrawString(Theme.IcDown, f, br, Width - 24, (Height - 12) / 2f);

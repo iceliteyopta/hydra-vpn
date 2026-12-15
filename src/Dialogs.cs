@@ -44,6 +44,83 @@ namespace Hydra
             return new Label { Text = text, Location = new Point(x, y), Size = new Size(w, h), ForeColor = Theme.Muted, BackColor = Theme.Bg };
         }
 
+        static string RuleExample(string kind)
+        {
+            switch (kind)
+            {
+                case "domain": return "mail.example.com";
+                case "domain_keyword": return "example";
+                case "ip_cidr": return "192.168.1.0/24, 10.0.0.1";
+                case "geosite": return "category-ru, steam";
+                case "geoip": return "ru, kz";
+                case "process_name": return "chrome.exe, telegram.exe";
+                case "process_folder": return @"C:\Program Files\Games, C:\Apps\Office_*";
+                case "port": return "80, 443";
+                default: return "example.com, example.org";
+            }
+        }
+
+        public static Rule EditRule(IWin32Window owner, Rule rule, bool add, System.Collections.Generic.List<string> targets, string current)
+        {
+            using (var f = MakeForm(MainForm.AppName, 592, 386))
+            {
+                f.ShowInTaskbar = false;
+                var title = Caption(I18n.L(add ? "Новое правило" : "Изменить правило"), 22, 16, 548, 40);
+                title.Font = Theme.UiBold(15f);
+                title.ForeColor = Theme.Text;
+                var kind = new DarkCombo { Name = "ruleKind", Location = new Point(26, 92), Width = 260, ItemHeight = 30 };
+                foreach (var k in RuleKinds.All) kind.Items.Add(k[1]);
+                kind.SelectedItem = RuleKinds.Display(rule.Kind);
+                var target = new DarkCombo { Name = "ruleTarget", Location = new Point(306, 92), Width = 260, ItemHeight = 30 };
+                target.Items.AddRange(targets.ToArray());
+                target.SelectedItem = current;
+                var box = new Card { Location = new Point(26, 174), Size = new Size(540, 102), Padding = new Padding(12) };
+                var values = new TextBox { Name = "ruleValues", Text = rule.Values ?? "", Multiline = true, AcceptsReturn = true,
+                    BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, BackColor = Theme.Surface, ForeColor = Theme.Text, MaxLength = 0 };
+                box.Controls.Add(values);
+                values.GotFocus += (s, e) => { box.Highlight = true; box.Invalidate(); };
+                values.LostFocus += (s, e) => { box.Highlight = false; box.Invalidate(); };
+                box.Click += (s, e) => values.Focus();
+                var example = Caption("", 24, 283, 546, 28);
+                Action showExample = () => example.Text = I18n.L("Например, ") + RuleExample(RuleKinds.FromDisplay(kind.Text));
+                kind.SelectedIndexChanged += (s, e) => showExample();
+                showExample();
+                var ok = new FlatButton(I18n.L(add ? "Добавить правило" : "Сохранить"), add ? Theme.IcAdd : null, ButtonKind.Primary);
+                ok.Left = 566 - ok.Width; ok.Top = 326;
+                var cancel = new FlatButton(I18n.L("Отмена"), null, ButtonKind.Secondary) { Width = 108, Top = 326, Left = ok.Left - 118 };
+                Action save = () =>
+                {
+                    if (ConfigBuilder.SplitValues(values.Text).Count == 0)
+                    {
+                        example.ForeColor = Theme.Bad;
+                        example.Text = I18n.L("Укажите хотя бы одно значение");
+                        values.Focus();
+                        return;
+                    }
+                    f.DialogResult = DialogResult.OK;
+                };
+                values.TextChanged += (s, e) => { example.ForeColor = Theme.Muted; showExample(); };
+                ok.Click += (s, e) => save();
+                cancel.Click += (s, e) => f.DialogResult = DialogResult.Cancel;
+                f.KeyPreview = true;
+                f.KeyDown += (s, e) =>
+                {
+                    if (kind.DroppedDown || target.DroppedDown) return;
+                    if (e.KeyCode == Keys.Escape) f.DialogResult = DialogResult.Cancel;
+                    else if (e.Control && e.KeyCode == Keys.Enter) save();
+                    else return;
+                    e.SuppressKeyPress = true;
+                };
+                f.Controls.AddRange(new Control[] { title, Caption(I18n.L("Тип правила"), 23, 65, 260, 24), kind,
+                    Caption(I18n.L("Маршрут"), 303, 65, 260, 24), target,
+                    Caption(I18n.L("Значения через запятую или с новой строки"), 23, 146, 540, 24), box, example, cancel, ok });
+                f.Shown += (s, e) => { values.Focus(); values.Select(values.TextLength, 0); };
+                if (f.ShowDialog(owner) != DialogResult.OK) return null;
+                return new Rule { Enabled = rule.Enabled, Kind = RuleKinds.FromDisplay(kind.Text),
+                    Values = values.Text.Trim(), Target = target.Text };
+            }
+        }
+
         public static string MultiLine(IWin32Window owner, string title, string hint)
         {
             using (var f = MakeForm(title, 600, 330))

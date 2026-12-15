@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Text;
 
@@ -18,6 +19,35 @@ namespace Hydra
     // в outbound формата sing-box.
     public static class LinkParser
     {
+        // Probe the chosen core once per import, with a synthetic link and no user credentials.
+        internal static Lazy<bool> XhttpSupport(string core)
+        {
+            return new Lazy<bool>(() =>
+            {
+                if (string.IsNullOrEmpty(core)) return false;
+                string path = Path.Combine(Path.GetTempPath(), "hydra-xhttp-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    var probe = Parse("vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&type=xhttp&path=%2F&mode=stream-one");
+                    File.WriteAllText(path, Json.Serialize(D.New("outbounds", new[] { probe.Outbound })), new UTF8Encoding(false));
+                    string output;
+                    return Proc.Run(core, "check --disable-color -c \"" + path + "\"", out output, 5000) == 0;
+                }
+                catch (Exception) { return false; }
+                finally { try { File.Delete(path); } catch (IOException) { } }
+            });
+        }
+
+        internal static ParsedLink ParseForImport(string link, Lazy<bool> xhttp)
+        {
+            var parsed = Parse(link);
+            object transport;
+            if (parsed.Outbound.TryGetValue("transport", out transport) &&
+                (string)((Dictionary<string, object>)transport)["type"] == "xhttp" && !xhttp.Value)
+                throw new NotSupportedException(I18n.L("Для XHTTP нужно совместимое ядро sing-box."));
+            return parsed;
+        }
+
         public static ParsedLink Parse(string link)
         {
             link = (link ?? "").Trim();
@@ -273,7 +303,17 @@ namespace Hydra
                     return;
                 case "xhttp":
                 case "splithttp":
-                    throw new NotSupportedException(I18n.L("Транспорт xhttp не поддерживается ядром sing-box"));
+                    {
+                        if (!Empty(Get(q, "extra")))
+                            throw new NotSupportedException(I18n.L("Дополнительные параметры XHTTP (extra) не поддерживаются"));
+                        var xhttp = D.New("type", "xhttp");
+                        if (!Empty(host)) xhttp["host"] = host;
+                        if (!Empty(path)) xhttp["path"] = path;
+                        string mode = Get(q, "mode");
+                        if (!Empty(mode)) xhttp["mode"] = mode;
+                        ob["transport"] = xhttp;
+                        return;
+                    }
                 default:
                     throw new NotSupportedException(I18n.L("Неизвестный транспорт: ") + type);
             }

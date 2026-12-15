@@ -11,12 +11,14 @@ namespace Hydra
     internal sealed class TunnelPaths
     {
         internal readonly string Group, Direct, Relay;
+        readonly bool alternateAddress;
 
-        internal TunnelPaths(string group, HashSet<string> reserved)
+        internal TunnelPaths(string group, HashSet<string> reserved, bool alternateAddress = false)
         {
+            this.alternateAddress = alternateAddress;
             Group = group;
             Direct = Reserve(group + " · direct", reserved);
-            Relay = Reserve(group + " · relay", reserved);
+            Relay = Reserve(group + (alternateAddress ? " · alternate" : " · relay"), reserved);
         }
 
         static string Reserve(string tag, HashSet<string> reserved)
@@ -31,15 +33,25 @@ namespace Hydra
             var relay = new Dictionary<string, object>(direct);
             relay["server"] = server;
             // Authenticate the VPN server's certificate even when its link uses an IP literal.
-            var tls = new Dictionary<string, object>((Dictionary<string, object>)direct["tls"]);
-            if (!tls.ContainsKey("server_name")) tls["server_name"] = direct["server"];
-            relay["tls"] = tls;
+            object directTls;
+            if (direct.TryGetValue("tls", out directTls))
+            {
+                var tls = new Dictionary<string, object>((Dictionary<string, object>)directTls);
+                if (!tls.ContainsKey("server_name")) tls["server_name"] = direct["server"];
+                relay["tls"] = tls;
+            }
             direct["tag"] = Direct;
             relay["tag"] = Relay;
             outbounds.Add(D.New("type", "selector", "tag", Group, "outbounds", new[] { Relay, Direct },
-                "default", Relay, "interrupt_exist_connections", true));
+                "default", alternateAddress ? Direct : Relay, "interrupt_exist_connections", true));
             outbounds.Add(relay);
             outbounds.Add(direct);
+        }
+
+        internal string Label(string tag)
+        {
+            if (alternateAddress) return I18n.L(tag == Direct ? "основной адрес" : "запасной адрес");
+            return I18n.L(tag == Direct ? "без ретранслятора" : "через ретранслятор");
         }
     }
 
@@ -102,7 +114,7 @@ namespace Hydra
                 if (!enabled()) return;
                 if (currentOk)
                 {
-                    Report(I18n.L("Текущий путь отвечает") + " (" + Label(current) + ")");
+                    Report(I18n.L("Текущий путь отвечает") + " (" + paths.Label(current) + ")");
                     return;
                 }
                 if (spareOk)
@@ -110,7 +122,7 @@ namespace Hydra
                     if (Selected() != current || !enabled()) return;
                     Request(paths.Group, "", Json.Serialize(D.New("name", spare)));
                     if (Selected() != spare) throw new InvalidOperationException(I18n.L("Не удалось подтвердить переключение"));
-                    string msg = I18n.L("Путь переключён") + " (" + Label(current) + " → " + Label(spare) + ")";
+                    string msg = I18n.L("Путь переключён") + " (" + paths.Label(current) + " → " + paths.Label(spare) + ")";
                     Report(msg);
                     History.Add(History.PathSwitch, paths.Group + " · " + msg);
                     return;
@@ -121,7 +133,6 @@ namespace Hydra
         }
 
         void Report(string message) { log(paths.Group + " · " + message); }
-        string Label(string tag) { return I18n.L(tag == paths.Direct ? "без ретранслятора" : "через ретранслятор"); }
 
         string Selected()
         {

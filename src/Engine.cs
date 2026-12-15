@@ -64,7 +64,7 @@ namespace Hydra
                 tags.Add(t.Name);
                 // Off the configured Wi-Fi there is no eligible relay. A timeout on this
                 // profile must still never restart the user's other tunnels.
-                if (t.HasWifiRelay() && !checks.ContainsKey(t.Name)) checks.Add(t.Name, null);
+                if (t.HasWifiAlternate() && !checks.ContainsKey(t.Name)) checks.Add(t.Name, null);
             }
             lock (tunnelErrors)
             {
@@ -450,22 +450,8 @@ namespace Hydra
             singbox.Exited += (s, e) =>
             {
                 started.TrySetResult(false);
-                lock (lifecycle)
-                if (session == generation && State == "connected" && singbox == proc)
-                {
-                    int exitCode = -1;
-                    try { exitCode = proc.ExitCode; } catch { }
-                    L(I18n.L("sing-box неожиданно завершился"));
-                    string tail;
-                    lock (singboxTail) tail = string.Join(Environment.NewLine, singboxTail.ToArray());
-                    string lastErr = "";
-                    foreach (var l in tail.Split('\n')) if (l.Contains("FATAL") || l.Contains("ERROR") || l.Contains("panic")) lastErr = l.Trim();
-                    string report = CrashReport.Write(I18n.L("обрыв VPN: sing-box завершился с кодом ") + exitCode, tail);
-                    History.Add(History.Dropped, I18n.L("VPN оборвался: sing-box завершился с кодом ") + exitCode,
-                        lastErr.Length > 0 ? lastErr : null, SessionSeconds(), report);
-                    sessionActive = false;
-                    DoStop(true);
-                }
+                // Process can raise Exited under its own lock while Stop holds lifecycle and waits for it.
+                ThreadPool.QueueUserWorkItem(_ => HandleCoreExit(proc, session));
             };
             var wait = Stopwatch.StartNew();
             while (!proc.HasExited && !started.Task.Wait(100) && wait.ElapsedMilliseconds < 20000)
@@ -549,6 +535,26 @@ namespace Hydra
             });
             th.IsBackground = true;
             th.Start();
+        }
+
+        void HandleCoreExit(Process proc, int session)
+        {
+            lock (lifecycle)
+            {
+                if (session != generation || State != "connected" || singbox != proc) return;
+                int exitCode = -1;
+                try { exitCode = proc.ExitCode; } catch { }
+                L(I18n.L("sing-box неожиданно завершился"));
+                string tail;
+                lock (singboxTail) tail = string.Join(Environment.NewLine, singboxTail.ToArray());
+                string lastErr = "";
+                foreach (var l in tail.Split('\n')) if (l.Contains("FATAL") || l.Contains("ERROR") || l.Contains("panic")) lastErr = l.Trim();
+                string report = CrashReport.Write(I18n.L("обрыв VPN: sing-box завершился с кодом ") + exitCode, tail);
+                History.Add(History.Dropped, I18n.L("VPN оборвался: sing-box завершился с кодом ") + exitCode,
+                    lastErr.Length > 0 ? lastErr : null, SessionSeconds(), report);
+                sessionActive = false;
+                DoStop(true);
+            }
         }
 
         // keepKill = true: VPN упал сам — блокировку kill switch оставляем

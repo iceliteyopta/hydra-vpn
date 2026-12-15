@@ -99,10 +99,11 @@ namespace Hydra
                     if (TunnelTypes.IsLink(t.Type))
                     {
                         var pl = LinkParser.Parse(t.Link);
-                        if (pl.Type == "hysteria2" && t.HasWifiRelay() && wifiNetworks.Value.Contains(t.WifiNetworkName) &&
+                        if (pl.Type == t.Type && t.HasWifiAlternate() &&
+                            (string.IsNullOrWhiteSpace(t.WifiNetworkName) || wifiNetworks.Value.Contains(t.WifiNetworkName)) &&
                             !string.Equals((string)pl.Outbound["server"], t.WifiServer.Trim(), StringComparison.OrdinalIgnoreCase))
                         {
-                            var pair = new TunnelPaths(t.Name, reserved);
+                            var pair = new TunnelPaths(t.Name, reserved, pl.Type == "vless");
                             pair.AddOutbounds(pl.Outbound, t.WifiServer.Trim(), outbounds);
                             res.PathPairs.Add(pair);
                         }
@@ -332,7 +333,9 @@ namespace Hydra
                     foreach (var v in vals)
                     {
                         string dir = Environment.ExpandEnvironmentVariables(v.Trim().Trim('"')).TrimEnd('\\', '/');
-                        list.Add("(?i)^" + GoRegexEscape(dir) + "\\\\");
+                        // A wildcard can match a versioned WindowsApps folder, never a path separator.
+                        string pattern = GoRegexEscape(dir).Replace(@"\*", @"[^\\/]*");
+                        list.Add("(?i)^" + pattern + "\\\\");
                     }
                     return D.New("process_path_regex", list);
                 case "port":
