@@ -64,7 +64,7 @@ internal class HydraAppDiscovery(private val context: Context) {
                 return@mapNotNull null
             val signature = signer(id) ?: return@mapNotNull null
             val label = runCatching { app.loadLabel(pm).toString() }.getOrDefault(id)
-            val states = if (id !in listed && Build.VERSION.SDK_INT >= 31)
+            val states = if (Build.VERSION.SDK_INT >= 31)
                 HydraVerifiedApps.linkStates(context, id) else emptyMap()
             val reason = HydraVerifiedApps.reason(id, label, listed, domains, states,
                 if (id in listed) null else installer(id))

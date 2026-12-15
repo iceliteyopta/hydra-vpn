@@ -40,9 +40,9 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
     var query by rememberSaveable { mutableStateOf("") }
     var showAll by rememberSaveable { mutableStateOf(false) }
     var chosen by rememberSaveable { mutableStateOf(HashMap(initial.book.discoveredApps)) }
+    var pins by rememberSaveable { mutableStateOf(ArrayList(initial.book.protectedApps)) }
     val policy = remember(initial) { initial.copy(mode = "ru") }
-    val preset = remember(policy) { policy.presetCandidates() }
-    val reserved = remember(policy) { policy.assignedApps() + preset }
+    val assigned = remember(policy) { policy.assignedApps() }
 
     LaunchedEffect(context, attempt) {
         try {
@@ -63,17 +63,25 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
     }
 
     val matches = results?.apps.orEmpty()
+    val protectedIds = remember(matches, pins) {
+        matches.filter { it.reason.signal == Signal.PROTECTED }.mapTo(pins.toMutableSet()) { it.id }
+    }
+    val conflicts = remember(protectedIds, assigned) { protectedIds.intersect(assigned) - policy.vpnApps }
+    val preset = remember(policy, protectedIds) { policy.presetCandidates() - protectedIds }
+    val reserved = remember(preset, assigned, protectedIds) { assigned + preset + protectedIds }
     val available = remember(matches, reserved) { matches.filterNot { it.id in reserved } }
+    val automatic = remember(available) { available.filter { it.reason.automatic } }
     val listed = remember(available) { available.filter { it.reason.signal == Signal.LISTED } }
-    val visible = remember(matches, showAll, query, chosen) {
+    val visible = remember(matches, showAll, query, chosen, protectedIds) {
         val text = query.trim()
         matches.filter {
             if (text.isNotEmpty()) it.id.contains(text, true) || it.label.contains(text, true)
-            else showAll || it.reason.signal != Signal.OTHER || chosen[it.id] == it.signer
+            else showAll || chosen[it.id] == it.signer || (it.reason.signal != Signal.OTHER && it.id !in protectedIds)
         }.groupBy {
-            when (it.reason.signal) {
-                Signal.LISTED, Signal.VERIFIED -> R.string.hydra_find_matches
-                Signal.OTHER -> R.string.hydra_find_other
+            when {
+                it.id in protectedIds -> R.string.hydra_find_protected
+                it.reason.automatic -> R.string.hydra_find_matches
+                it.reason.signal == Signal.OTHER -> R.string.hydra_find_other
                 else -> R.string.hydra_find_possible
             }
         }
@@ -81,7 +89,7 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
     val selected = available.count { chosen[it.id] == it.signer }
     RoutingPage(stringResource(R.string.hydra_find_title), stringResource(android.R.string.cancel), close,
         action = stringResource(R.string.hydra_smart_done), canCommit = results != null, commit = {
-            done(initial.withDiscovery(chosen, available.associate { it.id to it.signer }))
+            done(initial.withDiscovery(chosen, available.associate { it.id to it.signer }, pins.toSet()))
         }) {
         if (failed) {
             Text(stringResource(R.string.hydra_smart_apps_error), color = HydraWarn, modifier = Modifier.padding(top = 16.dp))
@@ -112,8 +120,29 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
                 item {
+                    if (query.isBlank()) {
+                        val keepVpn = protectedIds - assigned
+                        val pending = automatic.any { chosen[it.id] != it.signer } ||
+                            keepVpn.any { it !in pins || it in chosen }
+                        Button(onClick = {
+                            pins = ArrayList(keepVpn)
+                            chosen = HashMap(chosen).apply {
+                                keys.removeAll(protectedIds)
+                                for (app in automatic) put(app.id, app.signer)
+                            }
+                        }, enabled = pending && (automatic.isNotEmpty() || initial.mode == "ru"),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = HydraCyan, contentColor = HydraBg)) {
+                            Text(if (automatic.isEmpty() && keepVpn.isNotEmpty() && initial.mode == "ru")
+                                stringResource(R.string.hydra_find_protect_only)
+                            else stringResource(R.string.hydra_find_smart, automatic.size))
+                        }
+                    }
                     if (query.isBlank()) HydraGlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.hydra_find_guard), style = MaterialTheme.typography.bodyMedium, color = HydraGood)
+                            if (conflicts.isNotEmpty()) Text(stringResource(R.string.hydra_find_conflict, conflicts.joinToString()),
+                                style = MaterialTheme.typography.bodySmall, color = HydraWarn)
                             Text(stringResource(if (Build.VERSION.SDK_INT >= 31) R.string.hydra_find_method
                                 else R.string.hydra_find_legacy), style = MaterialTheme.typography.bodySmall, color = HydraMuted)
                             Text(stringResource(R.string.hydra_find_preview), style = MaterialTheme.typography.bodyMedium)
@@ -124,12 +153,15 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (query.isBlank() && listed.isNotEmpty()) TextButton(onClick = {
+                        if (query.isBlank() && listed.isNotEmpty() && listed.size < automatic.size) TextButton(onClick = {
                             chosen = HashMap(chosen).apply { for (app in listed) put(app.id, app.signer) }
                         }, enabled = listed.any { chosen[it.id] != it.signer }, modifier = Modifier.weight(1f, fill = false)) {
                             Text(stringResource(R.string.hydra_find_select, listed.size))
                         }
-                        if (chosen.isNotEmpty()) TextButton(onClick = { chosen = hashMapOf() }) {
+                        if (chosen.isNotEmpty() || pins.isNotEmpty()) TextButton(onClick = {
+                            chosen = hashMapOf()
+                            pins = arrayListOf()
+                        }) {
                             Text(stringResource(R.string.hydra_find_clear))
                         }
                     }
@@ -146,10 +178,15 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
                         val checked = !locked && chosen[app.id] == app.signer
                         val reason = when {
                             app.id in preset -> stringResource(R.string.hydra_route_auto)
+                            app.id in pins && app.id !in assigned -> stringResource(R.string.hydra_find_vpn)
+                            app.id in protectedIds && app.id !in assigned -> stringResource(R.string.hydra_find_skip)
                             locked -> stringResource(R.string.hydra_find_assigned)
                             else -> when (app.reason.signal) {
                                 Signal.LISTED -> stringResource(R.string.hydra_find_listed)
                                 Signal.VERIFIED -> stringResource(R.string.hydra_find_verified, app.reason.host.orEmpty())
+                                Signal.CORROBORATED -> stringResource(R.string.hydra_find_signals)
+                                Signal.MIXED -> stringResource(R.string.hydra_find_mixed)
+                                Signal.PROTECTED -> stringResource(R.string.hydra_find_skip)
                                 Signal.DECLARED -> stringResource(R.string.hydra_find_declared, app.reason.host.orEmpty())
                                 Signal.RUSTORE -> stringResource(R.string.hydra_find_store)
                                 Signal.PACKAGE -> stringResource(R.string.hydra_find_package)

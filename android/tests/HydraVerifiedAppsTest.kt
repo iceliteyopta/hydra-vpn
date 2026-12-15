@@ -65,6 +65,35 @@ fun main() {
     check(reason("com.local", states = mapOf("service.ru.example.org" to verified)) == Signal.OTHER)
     println("Discovery hints, lookalikes and unclassified manual choices passed")
 
+    val protectedClients = listOf("com.google.android.youtube", "com.google.android.apps.youtube.music",
+        "com.google.android.youtube.tv", "app.revanced.android.youtube", "org.schabi.newpipe",
+        "com.openai.chatgpt", "org.telegram.messenger", "org.telegram.messenger.web",
+        "org.thunderdog.challegram", "org.telegram.plus", "tw.nekomimi.nekogram",
+        "org.forkclient.messenger", "com.exteragram.messenger", "com.whatsapp", "com.instagram.android")
+    fun smart(id: String, title: String, domains: Map<String, Int>, list: Set<String> = emptySet()) =
+        HydraVerifiedApps.reason(id, title, list, emptySet(), domains, "ru.vk.store")
+    val verifiedRu = mapOf("news.example.ru" to verified)
+    for (id in protectedClients) {
+        val result = smart(id, "Транспорт", verifiedRu, protectedClients.toSet())
+        check(result.signal == Signal.PROTECTED && !result.automatic) { id }
+    }
+    for (title in listOf("YouTube Music", "Chat GPT", "Чат-ГПТ", "Telegram X", "Телеграм", "Ютуб")) {
+        check(smart("ru.local.app", title, verifiedRu).signal == Signal.PROTECTED)
+    }
+    for (domain in listOf("t.me", "web.telegram.org", "youtu.be", "chat.openai.com", "chatgpt.com")) {
+        check(smart("ru.local.app", "Доставка", verifiedRu + (domain to none)).signal == Signal.PROTECTED)
+    }
+    check(smart("ru.rzd.pass", "РЖД", emptyMap(), setOf("ru.rzd.pass")).automatic)
+    check(smart("com.local", "Neutral", verifiedRu).automatic)
+    check(smart("ru.local", "Доставка", emptyMap()).automatic)
+    check(smart("ru.local", "Neutral", mapOf("example.ru" to none)).automatic)
+    check(!smart("com.local", "Русский язык", emptyMap()).automatic)
+    check(!smart("ru.local", "Neutral", emptyMap()).automatic)
+    check(!smart("ru.local", "Доставка", verifiedRu + ("example.com" to verified)).automatic)
+    check(!smart("ru.local", "Доставка", mapOf("example.com" to verified)).automatic)
+    check(!HydraVerifiedApps.reason("ru.local", "Доставка", emptySet(), emptySet(), emptyMap(), null).automatic)
+    println("Smart selection kept protected clients and ambiguous regional signals out of bulk bypass")
+
     val a = byteArrayOf(1, 2)
     val b = byteArrayOf(3, 4)
     check(HydraVerifiedApps.signerId(listOf(a, b)) == HydraVerifiedApps.signerId(listOf(b, a)))

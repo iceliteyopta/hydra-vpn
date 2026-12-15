@@ -54,22 +54,63 @@ internal object HydraVerifiedApps {
     }
 
     // Input is already restricted to Android-verified, exact, non-shared hosts.
-    internal fun regionalHost(hosts: Set<String>, catalog: Set<String>): String? =
-        hosts.firstOrNull { it.endsWith(".ru") || it.endsWith(".xn--p1ai") || it in catalog }
+    private fun isRegional(host: String, catalog: Set<String>) =
+        host.endsWith(".ru") || host.endsWith(".xn--p1ai") || host in catalog
 
-    // Discovery hints only. These do not grant any routing exceptions.
-    enum class Signal { LISTED, VERIFIED, DECLARED, RUSTORE, PACKAGE, CYRILLIC, OTHER }
-    data class Reason(val signal: Signal, val host: String? = null)
+    internal fun regionalHost(hosts: Set<String>, catalog: Set<String>): String? =
+        hosts.firstOrNull { isRegional(it, catalog) }
+
+    enum class Signal { LISTED, VERIFIED, CORROBORATED, MIXED, DECLARED, RUSTORE, PACKAGE, CYRILLIC, PROTECTED, OTHER }
+    data class Reason(val signal: Signal, val host: String? = null) {
+        val automatic get() = signal == Signal.LISTED || signal == Signal.VERIFIED || signal == Signal.CORROBORATED
+    }
+
+    // These rules can only keep an app in the tunnel. A catalog update cannot override them.
+    private val protectedPackages = setOf(
+        "org.telegram", "org.thunderdog.challegram", "org.forkclient.messenger", "tw.nekomimi.nekogram",
+        "com.exteragram", "com.cool2645.nekolite", "it.owlgram.android", "com.openai", "com.anthropic",
+        "com.google.android.youtube", "com.google.android.apps.youtube", "com.google.android.apps.bard",
+        "com.google.android.apps.gemini", "app.revanced", "com.vanced.android", "org.schabi.newpipe",
+        "com.instagram", "com.facebook", "com.whatsapp", "com.twitter", "com.discord", "org.thoughtcrime.securesms",
+        "com.zhiliaoapp.musically", "com.reddit.frontpage", "ai.perplexity.app", "ai.x.grok"
+    )
+    private val protectedBrands = listOf("telegram", "телеграм", "challegram", "nekogram", "exteragram",
+        "ayugram", "cherrygram", "plusmessenger", "youtube", "ютуб", "ютьюб", "newpipe", "revanced",
+        "chatgpt", "чатgpt", "чатгпт", "openai", "whatsapp", "instagram", "discord")
+    private val protectedDomains = setOf("t.me", "telegram.me", "telegram.org", "telegram.dog", "telegra.ph",
+        "youtube.com", "youtube.ru", "youtu.be", "youtube-nocookie.com", "chatgpt.com", "openai.com",
+        "claude.ai", "gemini.google.com", "instagram.com", "whatsapp.com", "discord.com")
+
+    private fun protected(id: String, label: String, hosts: Set<String>): Boolean {
+        val pkg = id.lowercase(Locale.ROOT)
+        if (protectedPackages.any { pkg == it || pkg.startsWith("$it.") }) return true
+        val name = label.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+        val compactId = pkg.filter(Char::isLetterOrDigit)
+        if (protectedBrands.any { it in name || it in compactId }) return true
+        return hosts.any { raw ->
+            val host = raw.lowercase(Locale.ROOT).removeSuffix(".")
+            protectedDomains.any { host == it || host.endsWith(".$it") }
+        }
+    }
 
     internal fun reason(id: String, label: String, listed: Set<String>, domains: Set<String>,
                         states: Map<String, Int>, installer: String?): Reason {
+        if (protected(id, label, states.keys)) return Reason(Signal.PROTECTED)
         if (id in listed) return Reason(Signal.LISTED)
-        regionalHost(verifiedHosts(states), domains)?.let { return Reason(Signal.VERIFIED, it) }
+        val verified = verifiedHosts(states)
+        val regional = regionalHost(verified, domains)
+        val hasForeignHost = verified.any { !isRegional(it, domains) }
+        if (regional != null) return Reason(if (hasForeignHost) Signal.MIXED else Signal.VERIFIED, regional)
         val declared = states.keys.mapNotNull { exactHost(it.removePrefix("*.")) }.toSortedSet()
-        regionalHost(declared, domains)?.let { return Reason(Signal.DECLARED, it) }
+        val host = regionalHost(declared, domains)
+        val cyrillic = label.count { it in 'А'..'я' || it == 'Ё' || it == 'ё' } >= 3
+        // Never bulk-select by language, installer, a package fragment or a declared link alone.
+        if (!hasForeignHost && id.startsWith("ru.") && installer == "ru.vk.store" && (cyrillic || host != null))
+            return Reason(Signal.CORROBORATED)
+        if (host != null) return Reason(Signal.DECLARED, host)
         if (installer == "ru.vk.store") return Reason(Signal.RUSTORE)
         if (id.split('.').any { it == "ru" }) return Reason(Signal.PACKAGE)
-        if (label.count { it in 'А'..'я' || it == 'Ё' || it == 'ё' } >= 3) return Reason(Signal.CYRILLIC)
+        if (cyrillic) return Reason(Signal.CYRILLIC)
         return Reason(Signal.OTHER)
     }
 

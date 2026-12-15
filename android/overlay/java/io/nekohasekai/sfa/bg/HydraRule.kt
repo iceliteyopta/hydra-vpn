@@ -81,9 +81,12 @@ data class HydraRuleBook(
     val fallback: String = "vpn",
     // Only confirmed packages, bound to the signing certificates seen in the preview.
     val discoveredApps: Map<String, String> = emptyMap(),
+    // Local to the profile. A VPN preference never grants a bypass to a replacement app.
+    val protectedApps: Set<String> = emptySet(),
 ) {
     fun json(): JSONObject = JSONObject().put("fallback", fallback).put("rules", JSONArray(rules.map { it.json() }))
         .put("discoveredApps", JSONObject(discoveredApps))
+        .put("protectedApps", JSONArray(protectedApps.sorted()))
 
     companion object {
         fun read(data: JSONObject): HydraRuleBook {
@@ -92,12 +95,15 @@ data class HydraRuleBook(
             require(HydraRule.validTarget(fallback))
             val saved = data.optJSONObject("discoveredApps")
             val confirmed = saved?.keys()?.asSequence()?.associateWith { saved.getString(it) }.orEmpty()
+            val protected = data.optJSONArray("protectedApps")?.let { a ->
+                (0 until a.length()).mapTo(mutableSetOf(), a::getString)
+            }.orEmpty()
             return HydraRuleBook((0 until entries.length()).map { i ->
                 val item = entries.getJSONObject(i)
                 val values = item.getJSONArray("values")
                 HydraRule.parse(item.getString("kind"), (0 until values.length()).joinToString(",") { values.getString(it) },
                     item.getString("target"), item.getBoolean("enabled"))
-            }, fallback, confirmed)
+            }, fallback, confirmed, protected)
         }
     }
 }

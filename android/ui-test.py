@@ -320,6 +320,10 @@ def check_app_discovery():
         wait_for(lambda node: node.get("package") == PACKAGE and
                  re.fullmatch(rf"Found \d+ · Selected {count}", node.get("text", "")))
 
+    # Clear the verified .com hosts used by the preceding test. Those plus a .ru
+    # host would intentionally be an ambiguous match, ineligible for bulk selection.
+    adb("uninstall", NEUTRAL)
+    adb("install", "-t", os.environ["HYDRA_REPLACEMENT_PROBE"])
     verify_app_hosts(host)
     tap(label("Settings"))
     tap(scroll_to("Routing"))
@@ -331,22 +335,24 @@ def check_app_discovery():
     tap(label("Cancel"))
     tap(scroll_to("Find Russian apps"))
     selection(0)
-    tap(scroll_to("Verified domain · " + host, within_row=True))
-    selection(1)
+    tap(scroll_to("Select all matches (2)"))
+    selection(2)
     tap(label("Scan again"))
-    selection(1)
+    selection(2)
     with open("hydra-android-discovery.png", "wb") as screenshot:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
     tap(label("Done"))
-    scroll_to("Outside VPN for this profile · 1")
+    scroll_to("Outside VPN for this profile · 2")
     tap(label("Save"))
     tap(label("Dashboard"))
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
     label("HydraNew")
     check_package_routes(((NEUTRAL, "direct", "other.invalid", "physical"),
-                          ("ru.rzd.pass", "vpn", "other.invalid", "vpn"),
-                          ("ru.rzd.pass.control", "vpn", "other.invalid", "vpn")))
+                          ("ru.rzd.pass", "direct", "other.invalid", "physical"),
+                          ("ru.rzd.pass.control", "vpn", "other.invalid", "vpn"),
+                          *((f"io.github.iceliteyopta.hydra.mock.{client}", "vpn", "hydra-fixture.example.ru", "vpn")
+                            for client in ("youtube", "chatgpt", "telegram"))))
     tap(label("Settings"))
     tap(scroll_to("Routing"))
     tap(scroll_to("Find Russian apps"))
@@ -355,8 +361,9 @@ def check_app_discovery():
     tap(label("Done"))
     tap(label("Save"))
     tap(label("Dashboard"))
-    check_package_routes(((NEUTRAL, "vpn", "other.invalid", "vpn"),))
-    print("Verified local app discovery, selection, cancel, restart and removal", flush=True)
+    check_package_routes(((NEUTRAL, "vpn", "other.invalid", "vpn"),
+                          ("io.github.iceliteyopta.hydra.mock.telegram", "direct", "hydra-fixture.example.ru", "vpn")))
+    print("Verified smart selection, protected client routes, cancel, restart and removal", flush=True)
 
 
 def check_ordered_rules():
@@ -595,7 +602,7 @@ adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainAct
 label("Hydra")
 import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
 label("HydraTest")
-# Save a real 2.5.8 direct rule. The regional test checks its count after the upgrade.
+# Save a real 2.5.9 direct rule. The regional test checks its count after the upgrade.
 set_routing_mode("Profile rules", "Hydra rules", [("Hydra route probe", "Direct")])
 set_routing_mode("Hydra rules", "Profile rules")
 # Update in place with a real saved profile. Android verifies the signing lineage.
@@ -609,7 +616,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2508, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2509, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()

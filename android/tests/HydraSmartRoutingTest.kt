@@ -166,6 +166,32 @@ fun main() {
     check(applied.getJSONArray("inbounds").getJSONObject(0).strings("exclude_package").toSet() ==
         setOf("extra.app", "outside.one"))
     println("Verified discovery opt-in, per-profile persistence, rule precedence and changed signing keys.")
+    val protectedIds = setOf("com.google.android.youtube", "com.openai.chatgpt", "org.telegram.messenger")
+    val mixedChoices = protectedIds.associateWith { "key" } + ("extra.app" to "key2")
+    val smart = profile.withDiscovery(mixedChoices, mixedChoices, protectedIds)
+    check(smart.mode == "ru" && smart.vpnApps == profile.vpnApps)
+    check(smart.book.discoveredApps == mapOf("extra.app" to "key2"))
+    check(smart.protectedApps() == protectedIds)
+    val persistedSmart = smart.json().put("profiles", JSONObject().put("9", smart.book.json()))
+    check(HydraSmartPolicy.read(JSONObject(persistedSmart.toString()), 9) == smart)
+    check(HydraSmartPolicy.read(persistedSmart, 10).protectedApps().isEmpty())
+    check(smart.copy(mode = "selective").protectedApps().isEmpty())
+    val overlapping = smart.copy(book = smart.book.copy(discoveredApps = mixedChoices))
+    check(overlapping.confirmedExclusions(mixedChoices::get) == setOf("extra.app"))
+    check(smart.withDiscovery(emptyMap(), emptyMap(), emptySet()).protectedApps().isEmpty())
+    check(smart.copy(outsideApps = protectedIds).protectedApps().isEmpty())
+    check(smart.copy(directApps = protectedIds).protectedApps().isEmpty())
+    val guarded = prepare(smart.copy(vpnApps = emptySet(), book = smart.book.copy(fallback = "direct")),
+        verified = protectedIds.associateWith { setOf("service.ru") })
+    for (field in listOf("route", "dns")) {
+        val rules = guarded.rules(field)
+        val firstPackage = rules.first { it.has("package_name") }
+        check(firstPackage.strings("package_name").toSet() == protectedIds)
+        check(rules.indexOf(firstPackage) < rules.indexOfFirst { it.has("domain_suffix") })
+        if (field == "route") check(firstPackage.getString("outbound") == "VPN")
+        else check(firstPackage.getString("server") == "hydra-vpn-dns")
+    }
+    println("Protected clients use the tunnel and its DNS even with a direct default and Russian hosts")
     val output = prepare(custom)
     check(output.getJSONObject("route").getString("final") == direct)
     check(output.getJSONObject("dns").getString("final") == "hydra-system-dns")

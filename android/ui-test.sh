@@ -54,6 +54,9 @@ install_probe io.github.iceliteyopta.hydra.neighbor "Hydra route neighbor"
 # Test-only UID in a fresh emulator. Exercise a preset package and a similar, unrelated ID.
 install_probe ru.rzd.pass "Hydra preset fixture"
 install_probe ru.rzd.pass.control "Hydra preset control"
+install_probe io.github.iceliteyopta.hydra.mock.youtube "YouTube тест"
+install_probe io.github.iceliteyopta.hydra.mock.chatgpt "ChatGPT тест"
+install_probe io.github.iceliteyopta.hydra.mock.telegram "Telegram тест"
 engine=sing-box-1.14.4-linux-amd64
 curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/$engine.tar.gz" | tar -xz
 openssl req -x509 -newkey rsa:2048 -nodes -keyout test.key -out test.crt -days 1 -subj /CN=hydra-test
@@ -74,8 +77,8 @@ adb shell settings put global mobile_data_always_on 1
 adb shell svc data enable
 adb shell svc wifi enable
 adb shell cmd wifi connect-network AndroidWifi open
-curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2508/Hydra-Mobile.apk -o previous.apk
-echo '0fb8a816497583fab4ea910ff0f50f1397ec1299893f4f28bfe0288c6edb9058  previous.apk' | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/iceliteyopta/hydra-vpn/releases/download/android-2509/Hydra-Mobile.apk -o previous.apk
+echo '4c68aa1c49d567a5999d0754215fce6fc0d94a1413dc12c0c2d04dcd33ab960d  previous.apk' | sha256sum -c -
 adb install -g previous.apk
 adb logcat -c
 if ! python3 android/ui-test.py; then

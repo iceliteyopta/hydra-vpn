@@ -180,7 +180,7 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
                     }, !busy && draft.profileId > 0) { showDiscovery = true }
             }
             if (draft.mode != "profile") {
-                val count = if (draft.mode == "ru") stringResource(R.string.hydra_smart_counts, draft.vpnApps.size,
+                val count = if (draft.mode == "ru") stringResource(R.string.hydra_smart_counts, draft.vpnApps.size + draft.protectedApps().size,
                     draft.directApps.size, draft.outsideApps.size + excluded + discovered.size)
                     else stringResource(R.string.hydra_smart_selected_count, (draft.selectedApps - context.packageName).size)
                 HydraGlassCard(Modifier.fillMaxWidth()) {
@@ -252,6 +252,7 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, discovered: Set<String>, c
         }
     }
     val presetApps = remember(draft) { draft.presetCandidates() }
+    val protectedApps = remember(draft) { draft.protectedApps() }
     val confirmed = discovered.intersect(draft.book.discoveredApps.keys)
     var onlySelected by rememberSaveable { mutableStateOf(false) }
     var installed by remember { mutableStateOf<List<SmartApp>?>(null) }
@@ -282,7 +283,7 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, discovered: Set<String>, c
         val search = query.trim()
         apps.filter { app ->
             val selected = if (selective) app.id in draft.selectedApps else
-                app.id in draft.vpnApps || app.id in draft.directApps || app.id in draft.outsideApps ||
+                app.id in draft.vpnApps || app.id in protectedApps || app.id in draft.directApps || app.id in draft.outsideApps ||
                     (app.canExclude && (app.id in presetApps || app.id in confirmed))
             (!onlySelected || selected) && (!onlyListed || app.id in appIds) &&
                 (app.id.contains(search, ignoreCase = true) || app.label?.contains(search, ignoreCase = true) == true)
@@ -293,7 +294,8 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, discovered: Set<String>, c
         val direct = if (route == R.string.hydra_smart_direct) draft.directApps + id else draft.directApps - id
         val outside = if (route == R.string.hydra_smart_outside) draft.outsideApps + id else draft.outsideApps - id
         draft = draft.copy(vpnApps = vpn, directApps = direct, outsideApps = outside,
-            book = draft.book.copy(discoveredApps = draft.book.discoveredApps - id))
+            book = draft.book.copy(discoveredApps = draft.book.discoveredApps - id,
+                protectedApps = draft.book.protectedApps - id))
     }
     RoutingPage(stringResource(R.string.hydra_smart_apps), stringResource(android.R.string.cancel), close,
         action = stringResource(R.string.hydra_smart_done), commit = { done(draft) }) {
@@ -318,6 +320,7 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, discovered: Set<String>, c
             items(matches, key = { it.id }) { app ->
                 val route = when {
                     app.id in draft.vpnApps -> R.string.hydra_smart_vpn
+                    app.id in protectedApps -> R.string.hydra_find_vpn
                     !selective && app.id in draft.directApps -> R.string.hydra_smart_direct
                     !selective && app.id in draft.outsideApps -> R.string.hydra_smart_outside
                     app.id in presetApps && app.canExclude -> R.string.hydra_route_auto

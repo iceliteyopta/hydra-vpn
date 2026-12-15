@@ -22,27 +22,32 @@ data class HydraSmartPolicy(
         return vpnApps + directApps + outsideApps + explicit
     }
 
+    internal fun protectedApps(): Set<String> =
+        if (mode == "ru" && profileId > 0) book.protectedApps - assignedApps() else emptySet()
+
     fun presetCandidates(): Set<String> {
         if (mode != "ru" || !bypassRussianApps) return emptySet()
-        return russianApps - assignedApps()
+        return russianApps - assignedApps() - protectedApps()
     }
 
     internal fun confirmedExclusions(lookup: (String) -> String?): Set<String> {
         if (mode != "ru" || profileId <= 0 || book.discoveredApps.isEmpty()) return emptySet()
-        val reserved = assignedApps() + presetCandidates()
+        val reserved = assignedApps() + presetCandidates() + protectedApps()
         return book.discoveredApps.filter { (id, signer) ->
             id !in reserved && signer.isNotBlank() && lookup(id) == signer
         }.keys
     }
 
-    internal fun withDiscovery(chosen: Map<String, String>, available: Map<String, String>): HydraSmartPolicy {
-        if (profileId <= 0 || chosen == book.discoveredApps) return this
+    internal fun withDiscovery(chosen: Map<String, String>, available: Map<String, String>,
+                               protected: Set<String> = book.protectedApps): HydraSmartPolicy {
+        if (profileId <= 0 || (chosen == book.discoveredApps && protected == book.protectedApps)) return this
         // Only a new, still-visible selection can turn on Hydra mode. Reviewing or clearing cannot.
         val confirmed = chosen.filter { (id, signer) ->
-            signer.isNotBlank() && (signer == book.discoveredApps[id] || signer == available[id])
+            id !in protected && signer.isNotBlank() && (signer == book.discoveredApps[id] || signer == available[id])
         }
         val added = confirmed.any { (id, signer) -> book.discoveredApps[id] != signer }
-        return copy(mode = if (added) "ru" else mode, book = book.copy(discoveredApps = confirmed))
+        return copy(mode = if (added) "ru" else mode,
+            book = book.copy(discoveredApps = confirmed, protectedApps = protected))
     }
 
     fun json(): JSONObject = JSONObject().put("mode", mode)
@@ -103,9 +108,10 @@ internal object HydraSmartRouting {
     }
 
     private fun appendAppPolicy(rules: JSONArray, policy: HydraSmartPolicy, key: String, vpn: String, direct: String) {
-        appendApps(rules, policy.vpnApps, key, vpn)
+        val viaVpn = policy.vpnApps + policy.protectedApps()
+        appendApps(rules, viaVpn, key, vpn)
         appendApps(rules, policy.directApps - policy.vpnApps, key, direct)
-        if (policy.vpnApps.isNotEmpty()) {
+        if (viaVpn.isNotEmpty()) {
             // An unidentifiable Android socket might belong to an app forced through the tunnel.
             rules.put(rule("package_name_regex", ".+", key, vpn).put("invert", true))
         }
@@ -250,7 +256,7 @@ internal object HydraSmartRouting {
         if (regional) {
             appendAppPolicy(rules, policy, "outbound", vpn, direct)
             appendOrdered(rules, book, route.list("rule_set"), direct, false, ::outbound)
-            if (policy.vpnApps.isNotEmpty() || policy.directApps.isNotEmpty() || verifiedHosts.isNotEmpty() ||
+            if (policy.vpnApps.isNotEmpty() || policy.protectedApps().isNotEmpty() || policy.directApps.isNotEmpty() || verifiedHosts.isNotEmpty() ||
                 book.rules.any { it.enabled && it.kind == "package_name" }) route.put("find_process", true)
         }
         if (geo != null) {
