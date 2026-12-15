@@ -335,3 +335,47 @@ ru.esk.ural.ikus  # Уралэнергосбыт · https://www.rustore.ru/catal
 ru.esplus.mobilelk  # Энергосбыт Плюс · https://www.rustore.ru/catalog/app/ru.esplus.mobilelk
 ru.spb.iac.ourspb  # Наш Санкт-Петербург · https://www.rustore.ru/catalog/app/ru.spb.iac.ourspb
 team.nineone.cp_app.prod  # Цифровое Приморье · https://www.rustore.ru/catalog/app/team.nineone.cp_app.prod
+
+# Транспорт и проездные
+ru.brsk.alga  # Транспортная карта АЛҒА · https://www.rustore.ru/catalog/app/ru.brsk.alga
+ru.ftc.tc  # Транспортная карта · https://www.rustore.ru/catalog/app/ru.ftc.tc
+ru.gazprombank.gorodpay  # GorodPay · https://www.rustore.ru/catalog/app/ru.gazprombank.gorodpay
+ru.novacard.siticard  # Ситикард · https://www.rustore.ru/catalog/app/ru.novacard.siticard
+ru.nrg_tk.mobileclient  # ТК Энергия · https://www.rustore.ru/catalog/app/ru.nrg_tk.mobileclient
+ru.polypay.otk  # ОТК — Самара · https://www.rustore.ru/catalog/app/ru.polypay.otk
+ru.spb.parking  # Парковки Санкт-Петербурга · https://www.rustore.ru/catalog/app/ru.spb.parking
+ru.tcard.android  # Транспортная карта Казани и РТ · https://www.rustore.ru/catalog/app/ru.tcard.android
+
+# Энергоснабжение и газ
+com.iserv.JKHMobileCabinet.PrimEnergy  # ДЭК Дальэнергосбыт · https://www.rustore.ru/catalog/app/com.iserv.JKHMobileCabinet.PrimEnergy
+com.iserv.JKHMobileCabinet.eaoEnergy  # ДЭК Энергосбыт ЕАО · https://www.rustore.ru/catalog/app/com.iserv.JKHMobileCabinet.eaoEnergy
+com.iserv.JKHMobileCabinet.fareastEnergy  # ДЭК ЕРИЦ Амурская область · https://www.rustore.ru/catalog/app/com.iserv.JKHMobileCabinet.fareastEnergy
+com.iserv.elkk.dvec  # ДЭК · https://www.rustore.ru/catalog/app/com.iserv.elkk.dvec
+ienergo.energosbyt  # Иркутскэнергосбыт · https://www.rustore.ru/catalog/app/ienergo.energosbyt
+ru.abrr.gas  # Мой ГАЗ · https://www.rustore.ru/catalog/app/ru.abrr.gas
+ru.eens.fzlk  # Мой Екатеринбургэнергосбыт · https://www.rustore.ru/catalog/app/ru.eens.fzlk
+ru.esbt.mobile  # Мой Энергосбыт · https://www.rustore.ru/catalog/app/ru.esbt.mobile
+ru.gazprom.mrgmobileappv2  # Оплата за газ · https://www.rustore.ru/catalog/app/ru.gazprom.mrgmobileappv2
+ru.mosoblgaz  # Мособлгаз · https://www.rustore.ru/catalog/app/ru.mosoblgaz
+ru.sibgenco.general  # СГК · https://www.rustore.ru/catalog/app/ru.sibgenco.general
+ru.tns.tnsmobile  # ТНС энерго · https://www.rustore.ru/catalog/app/ru.tns.tnsmobile
+
+# Связь, интернет и домофоны
+com.electronnijgorod.novosibirsk  # Электронный город · https://www.rustore.ru/catalog/app/com.electronnijgorod.novosibirsk
+com.ertelecom.agent  # Мой Дом.ру · https://www.rustore.ru/catalog/app/com.ertelecom.agent
+com.ertelecom.smarthome  # Умный Дом.ру · https://www.rustore.ru/catalog/app/com.ertelecom.smarthome
+im.micro.mobile.tv.letaiTv  # Летай ТВ · https://www.rustore.ru/catalog/app/im.micro.mobile.tv.letaiTv
+lc.deck.tattelecom  # Летай 2.0 · https://www.rustore.ru/catalog/app/lc.deck.tattelecom
+ru.filit.motiv.app  # Мотив · https://www.rustore.ru/catalog/app/ru.filit.motiv.app
+ru.inetra.intercom  # Мой Дом — Электронный город · https://www.rustore.ru/catalog/app/ru.inetra.intercom
+ru.tattelecom.intercom  # Мой дом Летай · https://www.rustore.ru/catalog/app/ru.tattelecom.intercom
+
+# Запись к врачу, анализы и аптеки
+com.invitro.app  # INVITRO · https://www.rustore.ru/catalog/app/com.invitro.app
+info.goodline.vrach42  # К врачу — запись онлайн · https://www.rustore.ru/catalog/app/info.goodline.vrach42
+ru.barsopen.registrature2  # Запись на прием к врачу. Новосибирская область · https://www.rustore.ru/catalog/app/ru.barsopen.registrature2
+ru.helix  # Хеликс · https://www.rustore.ru/catalog/app/ru.helix
+ru.helix.express  # HelixExpress · https://www.rustore.ru/catalog/app/ru.helix.express
+ru.webregistratura.mobile  # Веб-Регистратура — Красноярский край · https://www.rustore.ru/catalog/app/ru.webregistratura.mobile
+ru.zdorov  # ЗДОРОВ.ру · https://www.rustore.ru/catalog/app/ru.zdorov
+softrust.application2dr  # 2dr Электронная регистратура · https://www.rustore.ru/catalog/app/softrust.application2dr
