@@ -1,3 +1,5 @@
+import io.nekohasekai.sfa.bg.HydraRule
+import io.nekohasekai.sfa.bg.HydraRuleBook
 import io.nekohasekai.sfa.bg.HydraSmartPolicy
 import io.nekohasekai.sfa.bg.HydraSmartRouting
 import org.json.JSONArray
@@ -108,5 +110,53 @@ fun main() {
         check(runCatching { prepare(settings, base.replace("\"type\":\"socks\"", "\"type\":\"$nonVpn\"")) }.isFailure)
     }
     check(runCatching { prepare(settings, base.replace("\"server\":\"upstream\"", "\"action\":\"evaluate\",\"server\":\"upstream\"")) }.isFailure)
+    val old = JSONObject("""{"mode":"ru","vpnApps":["ru.rostel"],"directApps":["ru.sberbankmobile"],
+        "selectedApps":["selected.one"],"outsideApps":["outside.one"]}""")
+    val migrated = HydraSmartPolicy.read(old, 9L)
+    check(!migrated.bypassRussianApps && migrated.regionalSites && migrated.book == HydraRuleBook())
+    val ordered = HydraRuleBook(listOf(
+        HydraRule.parse("domain", "https://TEST.example.org/a,b.example.org", "tag:hydra-direct"),
+        HydraRule.parse("domain_suffix", "example.org; test.example.org\nрф", "direct"),
+        HydraRule.parse("domain_keyword", "disabled", "vpn", enabled = false),
+        HydraRule.parse("port", "1, 65535", "block"),
+        HydraRule.parse("ip_cidr", "127.0.0.1,2001:db8::/32", "vpn"),
+        HydraRule.parse("package_name", "com.avito.android", "block"),
+        HydraRule.parse("geosite", "category-ads-all", "block"),
+        HydraRule.parse("geoip", "ru", "direct"),
+    ), "direct")
+    val custom = migrated.copy(book = ordered, bypassRussianApps = true, regionalSites = false)
+    val ids = custom.presetCandidates()
+    check("com.idamob.tinkoff.android" in ids && "com.wildberries.ru" in ids)
+    check(listOf("ru.rostel","ru.sberbankmobile","com.avito.android","ru.test.app","ru.rostel.clone",app).none { it in ids })
+    check(custom.copy(mode = "profile").presetCandidates().isEmpty())
+    check(custom.copy(mode = "selective").presetCandidates().isEmpty())
+    val saved = custom.json().put("profiles", JSONObject().put("9", ordered.json()))
+    check(HydraSmartPolicy.read(JSONObject(saved.toString()), 9) == custom)
+    check(HydraSmartPolicy.read(saved, 10).book == HydraRuleBook())
+    val output = prepare(custom)
+    check(output.getJSONObject("route").getString("final") == direct)
+    check(output.getJSONObject("dns").getString("final") == "hydra-system-dns")
+    val route = output.rules("route")
+    val dns = output.rules("dns")
+    val namedDns = output.getJSONObject("dns").getJSONArray("servers").objects().single { it.optString("detour") == "hydra-direct" }
+    for (items in listOf(route, dns)) {
+        val first = items.indexOfFirst { it.optJSONArray("domain")?.optString(0) == "test.example.org" }
+        check(first >= 0 && items[first + 1].strings("domain_suffix").last() == "xn--p1ai")
+        check(items.none { it.has("domain_keyword") })
+        check(items.any { it.optString("action") == "reject" && it.optJSONArray("package_name")?.optString(0) == "com.avito.android" })
+        check(items.any { it.has("rule_set") && it.optString("action") == "reject" })
+        if (items == route) check(items[first].getString("outbound") == "hydra-direct")
+        else check(items[first].getString("server") == namedDns.getString("tag"))
+    }
+    check(route.single { it.has("port") }.getJSONArray("port").getInt(1) == 65535)
+    check(route.single { it.has("ip_cidr") }.strings("ip_cidr").first() == "127.0.0.1/32")
+    check(dns.none { it.has("port") || it.has("ip_cidr") })
+    check(output.getJSONObject("route").getJSONArray("rule_set").length() == 2)
+    check(runCatching { prepare(custom.copy(book = ordered.copy(fallback = "tag:missing"))) }.isFailure)
+    for ((kind, phrase) in listOf("port" to "65536", "ip_cidr" to "192.168.1.1/33", "ip_cidr" to "abc/7",
+        "domain" to "*", "domain_suffix" to ".", "geoip" to "../data", "port" to "0", "package_name" to "ru.*")) {
+        check(runCatching { HydraRule.parse(kind, phrase, "direct") }.isFailure)
+    }
+    println("Verified profile isolation, migration, Russian app preset, ordered rules, tunnel selection and DNS.")
     println("Verified smart modes, Android app exclusions, package precedence, bundled regional data, DNS and profile restoration.")
 }

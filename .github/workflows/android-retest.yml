@@ -67,6 +67,9 @@ jobs:
             hydra-android-connected.png
             hydra-android-settings.png
             hydra-android-routing.png
+            hydra-android-rules.png
+            hydra-android-preset.png
+            hydra-android-failure.png
             hydra-android-failure.png
             handoff-stream.txt
             side-stream.txt

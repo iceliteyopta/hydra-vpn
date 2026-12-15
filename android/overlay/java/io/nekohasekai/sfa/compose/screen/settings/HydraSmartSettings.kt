@@ -15,7 +15,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
+import io.nekohasekai.sfa.database.Settings
+import io.nekohasekai.sfa.bg.russianApps
+import org.json.JSONObject
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,16 +43,24 @@ private fun modeLabel(mode: String): Int = when (mode) {
     else -> R.string.hydra_smart_profile
 }
 
-private val policySaver = listSaver<HydraSmartPolicy, Any>(
-    save = { listOf(it.mode, it.vpnApps.toTypedArray(), it.directApps.toTypedArray(), it.selectedApps.toTypedArray(), it.outsideApps.toTypedArray()) },
-    restore = {
-        HydraSmartPolicy(mode = it[0] as String,
-            vpnApps = (it[1] as Array<*>).filterIsInstance<String>().toSet(),
-            directApps = (it[2] as Array<*>).filterIsInstance<String>().toSet(),
-            selectedApps = (it[3] as Array<*>).filterIsInstance<String>().toSet(),
-            outsideApps = (it.getOrNull(4) as? Array<*>)?.filterIsInstance<String>()?.toSet().orEmpty())
-    },
+internal val policySaver = Saver<HydraSmartPolicy, String>(
+    save = { it.json().put("profileId", it.profileId)
+        .put("profiles", JSONObject().put(it.profileId.toString(), it.book.json())).toString() },
+    restore = { val data = JSONObject(it); HydraSmartPolicy.read(data, data.getLong("profileId")) },
 )
+
+@Composable
+private fun RouteSwitch(title: String, hint: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change)
+        .padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = if (checked) HydraGood else HydraText)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = HydraMuted)
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
 
 @Composable
 internal fun HydraSmartSettings() {
@@ -58,9 +69,11 @@ internal fun HydraSmartSettings() {
     var failedRead by remember { mutableStateOf(false) }
     var open by rememberSaveable { mutableStateOf(false) }
     var readAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(context, readAttempt) {
+    val profileId = Settings.selectedProfile
+    LaunchedEffect(context, readAttempt, profileId, open) {
+        if (open && saved != null) return@LaunchedEffect
         try {
-            saved = withContext(Dispatchers.IO) { HydraSmartPrefs.read(context) }
+            saved = withContext(Dispatchers.IO) { HydraSmartPrefs.read(context, profileId) }
             failedRead = false
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failedRead = true }
@@ -78,7 +91,7 @@ internal fun HydraSmartSettings() {
             }
         }
     }
-    val initial = saved ?: if (failedRead && open) HydraSmartPolicy() else null
+    val initial = saved ?: if (failedRead && open) HydraSmartPolicy(profileId = profileId) else null
     if (open && initial != null) SmartPolicyDialog(initial, failedRead, { open = false }) {
         saved = it
         failedRead = false
@@ -95,6 +108,20 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
     var busy by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var showVerified by rememberSaveable { mutableStateOf(false) }
+    var showRules by rememberSaveable { mutableStateOf(false) }
+    val preset = draft.mode == "ru" && draft.bypassRussianApps
+    val candidates = remember(draft) { draft.presetCandidates() }
+    val excluded by produceState(initialValue = 0, candidates) {
+        value = withContext(Dispatchers.IO) {
+            candidates.count { id ->
+                runCatching { HydraSmartPrefs.canExclude(context, context.packageManager.getPackageInfo(id, 0)) }.getOrDefault(false)
+            }
+        }
+    }
+    if (showRules) {
+        TrafficRules(draft, { showRules = false }) { draft = it; showRules = false }
+        return
+    }
     if (showApps) {
         SmartAppPicker(draft, { showApps = false }) { draft = it; showApps = false }
         return
@@ -109,7 +136,11 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
             val policy = draft
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) { HydraSmartPrefs.save(context, policy) }
+                    withContext(Dispatchers.IO) {
+                        check(policy.profileId == Settings.selectedProfile)
+                        HydraSmartPrefs.save(context, policy, replacing)
+                    }
+                    android.widget.Toast.makeText(context, R.string.hydra_route_ready, android.widget.Toast.LENGTH_SHORT).show()
                     saved(policy)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { saveFailed = true } finally { busy = false }
@@ -118,6 +149,36 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (replacing) Text(stringResource(R.string.hydra_smart_read_error), color = MaterialTheme.colorScheme.error)
+            if (saveFailed) Text(stringResource(R.string.hydra_smart_save_error), color = MaterialTheme.colorScheme.error)
+            HydraGlassCard(Modifier.fillMaxWidth()) {
+                RouteSwitch(stringResource(R.string.hydra_route_preset),
+                    stringResource(if (draft.mode == "ru") R.string.hydra_route_preview else R.string.hydra_route_mode),
+                    preset, !busy) { draft = draft.copy(mode = "ru", bypassRussianApps = it) }
+                if (preset) {
+                    Text(stringResource(R.string.hydra_route_preset_count, excluded), color = HydraGood,
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp))
+                    Text(stringResource(R.string.hydra_route_preset_warn), color = HydraWarn,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(14.dp))
+                }
+            }
+            if (draft.mode != "profile") {
+                val count = if (draft.mode == "ru") stringResource(R.string.hydra_smart_counts, draft.vpnApps.size,
+                    draft.directApps.size, draft.outsideApps.size + excluded)
+                    else stringResource(R.string.hydra_smart_selected_count, (draft.selectedApps - context.packageName).size)
+                HydraGlassCard(Modifier.fillMaxWidth()) {
+                    RoutingLink(Icons.Outlined.Apps, stringResource(R.string.hydra_smart_apps), count, !busy) { showApps = true }
+                    if (draft.mode == "ru") {
+                        HorizontalDivider(Modifier.padding(start = 62.dp), color = HydraBorder)
+                        RoutingLink(Icons.Outlined.Tune, stringResource(R.string.hydra_traffic_rules),
+                            if (draft.profileId <= 0) stringResource(R.string.hydra_empty)
+                            else stringResource(R.string.hydra_route_count, draft.book.rules.count { it.enabled },
+                                draft.book.rules.size, routeName(draft.book.fallback)), !busy && draft.profileId > 0) { showRules = true }
+                        HorizontalDivider(Modifier.padding(start = 62.dp), color = HydraBorder)
+                        RouteSwitch(stringResource(R.string.hydra_route_off), stringResource(R.string.hydra_route_sites),
+                            draft.regionalSites, !busy) { draft = draft.copy(regionalSites = it) }
+                    }
+                }
+            }
             HydraGlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.selectableGroup()) {
                     for (mode in listOf("profile", "ru", "selective")) {
@@ -146,20 +207,13 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
                     }
                 }
             }
-            if (draft.mode != "profile") {
-                val count = if (draft.mode == "ru") stringResource(R.string.hydra_smart_counts, draft.vpnApps.size, draft.directApps.size, draft.outsideApps.size)
-                    else stringResource(R.string.hydra_smart_selected_count, (draft.selectedApps - context.packageName).size)
-                HydraGlassCard(Modifier.fillMaxWidth()) {
-                    RoutingLink(Icons.Outlined.Apps, stringResource(R.string.hydra_smart_apps), count, !busy) { showApps = true }
-                    if (draft.mode == "ru" && Build.VERSION.SDK_INT >= 31) {
-                        HorizontalDivider(Modifier.padding(start = 62.dp), color = HydraBorder)
-                        RoutingLink(Icons.Outlined.VerifiedUser, stringResource(R.string.hydra_verified_title),
-                            stringResource(R.string.hydra_verified_subtitle), !busy) { showVerified = true }
-                    }
+            if (draft.mode == "ru" && draft.regionalSites) {
+                if (Build.VERSION.SDK_INT >= 31) HydraGlassCard(Modifier.fillMaxWidth()) {
+                    RoutingLink(Icons.Outlined.VerifiedUser, stringResource(R.string.hydra_verified_title),
+                        stringResource(R.string.hydra_verified_subtitle), !busy) { showVerified = true }
                 }
+                HydraCatalogControl(autoRefresh = initial.mode == "ru" && initial.regionalSites)
             }
-            if (draft.mode == "ru") HydraCatalogControl(autoRefresh = initial.mode == "ru")
-            if (saveFailed) Text(stringResource(R.string.hydra_smart_save_error), color = MaterialTheme.colorScheme.error)
             Text(stringResource(R.string.hydra_smart_next), color = HydraMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -173,6 +227,8 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
     val selective = initial.mode == "selective"
     var draft by rememberSaveable(stateSaver = policySaver) { mutableStateOf(initial) }
     var query by rememberSaveable { mutableStateOf("") }
+    var onlyListed by rememberSaveable { mutableStateOf(false) }
+    val presetApps = remember(draft) { draft.presetCandidates() }
     var onlySelected by rememberSaveable { mutableStateOf(false) }
     var installed by remember { mutableStateOf<List<SmartApp>?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -195,14 +251,16 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
         val stored = if (selective) initial.selectedApps else initial.vpnApps + initial.directApps + initial.outsideApps
         val missing = (stored - known.keys).map { SmartApp(it, null) }
         (known.values + missing).filterNot { selective && it.id == context.packageName }
-            .sortedWith(compareBy<SmartApp> { (it.label ?: it.id).lowercase() }.thenBy { it.id })
+            .sortedWith(compareBy<SmartApp> { !selective && it.id !in russianApps }
+                .thenBy { (it.label ?: it.id).lowercase() }.thenBy { it.id })
     }
-    val matches = remember(apps, query, onlySelected, draft) {
+    val matches = remember(apps, query, onlySelected, onlyListed, draft) {
         val search = query.trim()
         apps.filter { app ->
             val selected = if (selective) app.id in draft.selectedApps else
-                app.id in draft.vpnApps || app.id in draft.directApps || app.id in draft.outsideApps
-            (!onlySelected || selected) &&
+                app.id in draft.vpnApps || app.id in draft.directApps || app.id in draft.outsideApps ||
+                    (app.canExclude && app.id in presetApps)
+            (!onlySelected || selected) && (!onlyListed || app.id in russianApps) &&
                 (app.id.contains(search, ignoreCase = true) || app.label?.contains(search, ignoreCase = true) == true)
         }
     }
@@ -217,9 +275,13 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
             modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.hydra_smart_search)) })
-        FilterChip(selected = onlySelected, onClick = { onlySelected = !onlySelected }, label = {
-            Text(stringResource(if (selective) R.string.hydra_smart_only_selected else R.string.hydra_smart_only_overrides))
-        })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = onlySelected, onClick = { onlySelected = !onlySelected }, label = {
+                Text(stringResource(if (selective) R.string.hydra_smart_only_selected else R.string.hydra_smart_only_overrides))
+            })
+            if (!selective) FilterChip(selected = onlyListed, onClick = { onlyListed = !onlyListed },
+                label = { Text(stringResource(R.string.hydra_route_pick)) })
+        }
         Text(stringResource(if (selective) R.string.hydra_smart_selective_apps_hint else R.string.hydra_smart_ru_priority),
             color = HydraMuted, style = MaterialTheme.typography.bodySmall)
         if (loadFailed) Text(stringResource(R.string.hydra_smart_apps_error), color = MaterialTheme.colorScheme.error)
@@ -233,6 +295,7 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
                     app.id in draft.vpnApps -> R.string.hydra_smart_vpn
                     !selective && app.id in draft.directApps -> R.string.hydra_smart_direct
                     !selective && app.id in draft.outsideApps -> R.string.hydra_smart_outside
+                    app.id in presetApps && app.canExclude -> R.string.hydra_route_auto
                     else -> R.string.hydra_smart_default
                 }
                 var menu by remember { mutableStateOf(false) }
@@ -251,9 +314,9 @@ private fun SmartAppPicker(initial: HydraSmartPolicy, close: () -> Unit, done: (
                     }
                     Spacer(Modifier.width(8.dp))
                     if (selective) Checkbox(checked = selected, onCheckedChange = null)
-                    else Box {
+                    else Box(Modifier.widthIn(max = 132.dp)) {
                         Text(stringResource(route), color = if (route == R.string.hydra_smart_default) HydraMuted else HydraCyan,
-                            style = MaterialTheme.typography.labelLarge)
+                            style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             for (option in listOf(R.string.hydra_smart_default, R.string.hydra_smart_vpn, R.string.hydra_smart_direct, R.string.hydra_smart_outside)) {
                                 val available = option != R.string.hydra_smart_outside || app.canExclude

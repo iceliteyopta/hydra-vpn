@@ -1,10 +1,10 @@
 <resources>
     <string name="hydra_smart_title">Routing</string>
     <string name="hydra_smart_profile">Profile rules</string>
-    <string name="hydra_smart_ru">Russian services</string>
+    <string name="hydra_smart_ru">Hydra rules</string>
     <string name="hydra_smart_selective">Selected apps</string>
     <string name="hydra_smart_profile_hint">Use the active profile and Android per-app settings.</string>
-    <string name="hydra_smart_ru_hint">Russian domains, catalog sites and Russian IP ranges go directly. Other traffic uses the VPN.</string>
+    <string name="hydra_smart_ru_hint">Choose apps, set ordered rules and select the route for remaining traffic.</string>
     <string name="hydra_smart_selective_hint">Only the apps you select use the VPN.</string>
     <string name="hydra_smart_ru_priority">Direct keeps profile blocks active. Outside Android VPN sends all app traffic outside Hydra. Android blocks this traffic when “Block connections without VPN” is on.</string>
     <string name="hydra_smart_next">Changes apply on the next VPN connection.</string>
@@ -13,7 +13,7 @@
     <string name="hydra_smart_selected_count">Selected apps: %1$d</string>
     <string name="hydra_smart_search">Search installed apps</string>
     <string name="hydra_smart_only_selected">Show selected only</string>
-    <string name="hydra_smart_only_overrides">Show exceptions only</string>
+    <string name="hydra_smart_only_overrides">Exceptions</string>
     <string name="hydra_smart_default">Use mode rules</string>
     <string name="hydra_smart_vpn">Via VPN</string>
     <string name="hydra_smart_direct">Direct</string>

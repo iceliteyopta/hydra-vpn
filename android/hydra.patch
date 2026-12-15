@@ -170,8 +170,8 @@ index 11174c0..d9bc6d2 100644
      }
  
 +    private suspend fun startProfile(profileId: Long, content: String): HydraRelays.Runtime = profileLock.withLock {
-+        val policy = HydraSmartPrefs.readForVpn(service)
-+        val regional = policy.mode == "ru"
++        val policy = HydraSmartPrefs.readForVpn(service, profileId)
++        val regional = policy.mode == "ru" && policy.regionalSites
 +        if (regional) idleModeScope.launch { HydraCatalog.refreshIfDue(service) }
 +        val catalog = if (regional) HydraCatalog.domains(service) else emptyList()
 +        val active = if (regional) HydraVerifiedApps.routes(service) else emptyMap()

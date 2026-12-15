@@ -53,6 +53,7 @@ jobs:
           kotlinc -cp "$jar:$android_jar" \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraRelays.kt \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraTimeoutRecovery.kt \
+            android/overlay/java/io/nekohasekai/sfa/bg/HydraRule.kt \
             android/overlay/java/io/nekohasekai/sfa/bg/HydraSmartRouting.kt \
             android/overlay/java/io/nekohasekai/sfa/compose/screen/settings/HydraRuleSetRoute.kt \
             android/tests/HydraRoutingTest.kt android/tests/HydraTimeoutRecoveryTest.kt android/tests/HydraSmartRoutingTest.kt \
@@ -109,6 +110,9 @@ jobs:
             hydra-android-connected.png
             hydra-android-settings.png
             hydra-android-routing.png
+            hydra-android-rules.png
+            hydra-android-preset.png
+            hydra-android-failure.png
             handoff-stream.txt
             side-stream.txt
             test-server.log

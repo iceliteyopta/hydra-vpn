@@ -312,9 +312,38 @@ def check_verified_apps():
     check_package_routes(((NEUTRAL, "vpn", new), (NEIGHBOR, "vpn", one)))
 
 
+def check_ordered_rules():
+    tap(label("Settings"))
+    tap(scroll_to("Routing"))
+    tap(scroll_to("Russian apps outside VPN"))
+    scroll_to("Outside VPN by list · 1")
+    tap(scroll_to("Traffic rules"))
+    tap(scroll_to("Add routing rule"))
+    set_field("custom.hydra.invalid")
+    tap(label("Done"))
+    scroll_to("custom.hydra.invalid")
+    with open("hydra-android-rules.png", "wb") as screenshot:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
+    tap(label("Done"))
+    scroll_to("1 of 1 enabled · remaining traffic Via VPN")
+    with open("hydra-android-preset.png", "wb") as screenshot:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=screenshot, check=True)
+    tap(label("Save"))
+    tap(label("Dashboard"))
+    # Restart the UI and VPN service so this tests the persisted policy, not the editor draft.
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainActivity")
+    label("HydraNew")
+    check_package_routes((("ru.rzd.pass", "direct", "other.invalid", "physical"),
+                          ("ru.rzd.pass.control", "vpn", "other.invalid", "vpn"),
+                          (NEIGHBOR, "direct", "custom.hydra.invalid", "vpn"),
+                          (NEIGHBOR, "vpn", "other.invalid", "vpn")))
+    print("Verified preset exclusion, lookalike control and saved traffic rule", flush=True)
+
+
 def check_smart_routing():
     selective = "Selected apps"
-    russian = "Russian services"
+    russian = "Hydra rules"
     domestic = "hydra-fixture.example.ru"
     foreign = "unrelated-hydra-fixture.invalid"
     catalog_host = "bioinf.me"
@@ -354,6 +383,7 @@ def check_smart_routing():
         set_routing_mode(russian, russian, [("Hydra route neighbor", "Use mode rules")],
                          saved_count="Via VPN: 1 · Direct: 1 · Outside VPN: 1")
         check_verified_apps()
+        check_ordered_rules()
         set_routing_mode(russian, selective, saved_count="Selected apps: 1")
         check_package_routes(selected_probes)
         set_routing_mode(selective, "Profile rules")
@@ -517,7 +547,7 @@ adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainAct
 label("Hydra")
 import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
 label("HydraTest")
-# Save a real 2.5.5 direct rule. The regional test checks its count after the upgrade.
+# Save a real 2.5.6 direct rule. The regional test checks its count after the upgrade.
 set_routing_mode("Profile rules", "Russian services", [("Hydra route probe", "Direct")])
 set_routing_mode("Russian services", "Profile rules")
 # Update in place with a real saved profile. Android verifies the signing lineage.
@@ -531,7 +561,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2505, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2506, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()
@@ -641,7 +671,7 @@ feed_url = "https://raw.githubusercontent.com/iceliteyopta/hydra-vpn/hydra-routi
 with urllib.request.urlopen(feed_url, timeout=15) as reply:
     feed = json.loads(base64.b64decode(json.load(reply)["payload"]))
 tap(scroll_to("Routing"))
-tap(scroll_to("Russian services"))
+tap(scroll_to("Hydra rules"))
 tap(scroll_to("Update domain catalog"))
 domain_count = f"{len(feed['domains'])} domains"
 wait_for(lambda n: domain_count in n.get("text", "") and n.get("package") == PACKAGE)

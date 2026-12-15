@@ -10,8 +10,36 @@ data class HydraSmartPolicy(
     val directApps: Set<String> = emptySet(),
     val selectedApps: Set<String> = emptySet(),
     val outsideApps: Set<String> = emptySet(),
+    val bypassRussianApps: Boolean = false,
+    val regionalSites: Boolean = true,
+    val profileId: Long = 0L,
+    val book: HydraRuleBook = HydraRuleBook(),
 ) {
     fun androidExclusions(ownPackage: String): Set<String> = outsideApps - vpnApps - directApps - ownPackage
+
+    fun presetCandidates(): Set<String> {
+        if (mode != "ru" || !bypassRussianApps) return emptySet()
+        val explicit = book.rules.filter { it.enabled && it.kind == "package_name" }.flatMap { it.values }.toSet()
+        return russianApps - vpnApps - directApps - outsideApps - explicit
+    }
+
+    fun json(): JSONObject = JSONObject().put("mode", mode)
+        .put("vpnApps", JSONArray(vpnApps.sorted())).put("directApps", JSONArray((directApps - vpnApps).sorted()))
+        .put("selectedApps", JSONArray(selectedApps.sorted())).put("outsideApps", JSONArray((outsideApps - vpnApps - directApps).sorted()))
+        .put("bypassRussianApps", bypassRussianApps).put("regionalSites", regionalSites)
+
+    companion object {
+        fun read(data: JSONObject, profileId: Long): HydraSmartPolicy {
+            fun apps(key: String) = data.getJSONArray(key).let { a -> (0 until a.length()).mapTo(mutableSetOf(), a::getString) }
+            val vpn = apps("vpnApps")
+            val direct = apps("directApps") - vpn
+            val book = data.optJSONObject("profiles")?.optJSONObject(profileId.toString())
+            return HydraSmartPolicy(data.getString("mode").also { require(it in setOf("profile", "ru", "selective")) },
+                vpn, direct, apps("selectedApps"), if (data.has("outsideApps")) apps("outsideApps") - vpn - direct else emptySet(),
+                data.optBoolean("bypassRussianApps", false), data.optBoolean("regionalSites", true),
+                profileId, book?.let(HydraRuleBook::read) ?: HydraRuleBook())
+        }
+    }
 }
 
 /** Builds a temporary runtime configuration. The user's profile stays on disk in its original form. */
@@ -90,6 +118,42 @@ internal object HydraSmartRouting {
             !(bytes.size == 4 && bytes[0].toInt() == 100 && (bytes[1].toInt() and 0xc0) == 0x40)
     }
 
+    fun tunnels(config: JSONObject): List<String> {
+        val entries = routes(config.optJSONArray("outbounds") ?: JSONArray()) +
+            routes(config.optJSONArray("endpoints") ?: JSONArray())
+        return entries.keys.filter { usesTunnel(it, entries) }
+    }
+
+    private fun appendOrdered(
+        rules: JSONArray, book: HydraRuleBook, sets: JSONArray, direct: String, dns: Boolean,
+        target: (String) -> String,
+    ) {
+        for (r in book.rules) {
+            if (!r.enabled || (dns && r.kind !in listOf("domain", "domain_suffix", "domain_keyword", "geosite", "package_name"))) continue
+            val matcher = JSONObject()
+            when (r.kind) {
+                "geoip", "geosite" -> {
+                    val names = r.values.map { value ->
+                        val file = r.kind + "-" + value
+                        val url = "https://raw.githubusercontent.com/SagerNet/sing-" + r.kind + "/rule-set/" + file + ".srs"
+                        val tag = sets.objects().firstOrNull { it.optString("url") == url }?.optString("tag")
+                            ?: freeTag("hydra-" + file, routes(sets).keys).also {
+                                sets.put(JSONObject().put("type", "remote").put("tag", it).put("format", "binary")
+                                    .put("url", url).put("download_detour", direct))
+                            }
+                        tag
+                    }
+                    matcher.put("rule_set", JSONArray(names))
+                }
+                "port" -> matcher.put("port", JSONArray(r.values.map { it.toInt() }))
+                else -> matcher.put(r.kind, JSONArray(r.values))
+            }
+            if (r.target == "block") matcher.put("action", "reject")
+            else matcher.put(if (dns) "server" else "outbound", target(r.target))
+            rules.put(matcher)
+        }
+    }
+
     fun prepare(
         original: String,
         policy: HydraSmartPolicy,
@@ -126,7 +190,15 @@ internal object HydraSmartRouting {
         }?.key ?: freeTag("hydra-direct", entries.keys).also {
             outbounds.put(JSONObject().put("type", "direct").put("tag", it))
         }
-        val geo = if (regional) loadGeo() else null
+        val book = if (regional) policy.book else HydraRuleBook()
+        fun outbound(target: String) = when (target) {
+            "vpn" -> vpn
+            "direct" -> direct
+            else -> target.removePrefix("tag:").also {
+                require(usesTunnel(it, entries)) { "VPN tunnel missing in routing rules: $it" }
+            }
+        }
+        val geo = if (regional && policy.regionalSites) loadGeo() else null
         if (geo != null && catalogHosts.isNotEmpty()) {
             val exact = geo.getJSONArray("domain")
             val names = (0 until exact.length()).mapTo(linkedSetOf(), exact::getString)
@@ -153,23 +225,28 @@ internal object HydraSmartRouting {
                 (it.opt("protocol") == "dns" || it.optJSONArray("protocol")?.let { p -> p.length() == 1 && p.optString(0) == "dns" } == true) && it.length() == 2 }) {
             rules.put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
         }
-        if (geo != null) {
+        if (regional) {
             appendAppPolicy(rules, policy, "outbound", vpn, direct)
+            appendOrdered(rules, book, route.list("rule_set"), direct, false, ::outbound)
+            if (policy.vpnApps.isNotEmpty() || policy.directApps.isNotEmpty() || verifiedHosts.isNotEmpty() ||
+                book.rules.any { it.enabled && it.kind == "package_name" }) route.put("find_process", true)
+        }
+        if (geo != null) {
             appendVerifiedHosts(rules, verifiedHosts, "outbound", direct)
             appendDomains(rules, geo, "outbound", direct)
             val addresses = geo.getJSONArray("ip_cidr")
             require(addresses.length() > 0) { "Russian IP list is empty" }
             rules.put(rule("ip_cidr", addresses, "outbound", direct))
-            if (policy.vpnApps.isNotEmpty() || policy.directApps.isNotEmpty() || verifiedHosts.isNotEmpty()) route.put("find_process", true)
         }
-        route.put("rules", rules).put("final", vpn)
-        configureDns(config, route, policy, geo, vpn, verifiedHosts)
+        route.put("rules", rules).put("final", outbound(book.fallback))
+        configureDns(config, route, policy, geo, vpn, verifiedHosts, book, direct, ::outbound)
         return config.toString()
     }
 
     private fun configureDns(
         config: JSONObject, route: JSONObject, policy: HydraSmartPolicy, geo: JSONObject?,
-        vpn: String, verifiedHosts: Map<String, Set<String>>,
+        vpn: String, verifiedHosts: Map<String, Set<String>>, book: HydraRuleBook, direct: String,
+        outbound: (String) -> String,
     ) {
         val dns = config.section("dns")
         val servers = dns.list("servers")
@@ -181,34 +258,42 @@ internal object HydraSmartRouting {
         }
         if (!route.has("default_domain_resolver")) route.put("default_domain_resolver", local)
         val preferred = dns.optString("final").ifBlank { existing.keys.firstOrNull().orEmpty() }
-        val tunnelDns = (listOf(preferred) + existing.keys).firstOrNull { tag ->
-            val server = existing[tag]
-            server?.optString("detour") == vpn ||
-                (server?.optString("type") == "openvpn" && server.optString("endpoint") == vpn)
-        } ?: freeTag("hydra-vpn-dns", existing.keys + local).also { tag ->
-            val original = existing[preferred]
-            val server = if (original != null && original.optString("type") in setOf("https", "tls", "tcp")
-                && canReuseDnsHost(original.optString("server"))
-                && original.keys().asSequence().none { it in setOf("bind_interface", "inet4_bind_address", "inet6_bind_address", "network_strategy", "network_type", "fallback_network_type", "routing_mark", "netns") }) {
-                JSONObject(original.toString())
-            } else {
-                JSONObject().put("type", "https").put("server", "1.1.1.1")
+        fun tunnelResolver(tunnel: String): String {
+            val current = routes(servers)
+            return (listOf(preferred) + current.keys).firstOrNull { tag ->
+                val server = current[tag]
+                server?.optString("detour") == tunnel ||
+                    (server?.optString("type") == "openvpn" && server.optString("endpoint") == tunnel)
+            } ?: freeTag("hydra-vpn-dns", current.keys).also { tag ->
+                val original = existing[preferred]
+                val server = if (original != null && original.optString("type") in setOf("https", "tls", "tcp")
+                    && canReuseDnsHost(original.optString("server"))
+                    && original.keys().asSequence().none { it in setOf("bind_interface", "inet4_bind_address", "inet6_bind_address", "network_strategy", "network_type", "fallback_network_type", "routing_mark", "netns") }) {
+                    JSONObject(original.toString())
+                } else {
+                    JSONObject().put("type", "https").put("server", "1.1.1.1")
+                }
+                servers.put(server.put("tag", tag).put("detour", tunnel))
             }
-            servers.put(server.put("tag", tag).put("detour", vpn))
         }
+        val tunnelDns = tunnelResolver(vpn)
+        fun resolver(target: String) = if (target == "direct") local else tunnelResolver(outbound(target))
         val previous = dns.list("rules").objects()
         val rules = JSONArray()
         require(previous.none { it.optString("action") in setOf("evaluate", "respond") }) {
             "This profile evaluates DNS responses. Select profile routing to use its DNS policy."
         }
         previous.filter { it.optString("action") in setOf("reject", "predefined", "route-options") }.forEach { rules.put(it) }
-        if (geo != null) {
+        if (policy.mode == "ru") {
             appendAppPolicy(rules, policy, "server", tunnelDns, local)
+            appendOrdered(rules, book, route.list("rule_set"), direct, true, ::resolver)
+        }
+        if (geo != null) {
             appendVerifiedHosts(rules, verifiedHosts, "server", local)
             appendDomains(rules, geo, "server", local)
             // A shared CDN address can serve unrelated hosts. Use the name from this connection.
             dns.put("reverse_mapping", false)
         }
-        dns.put("rules", rules).put("final", tunnelDns)
+        dns.put("rules", rules).put("final", resolver(book.fallback))
     }
 }
