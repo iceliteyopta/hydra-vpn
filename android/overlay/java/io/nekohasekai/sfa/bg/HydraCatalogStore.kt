@@ -16,10 +16,23 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-internal data class VerifiedCatalog(val version: Long, val entries: List<String>, val digest: ByteArray)
+internal data class VerifiedCatalog(val version: Long, val entries: List<String>, val digest: ByteArray) {
+    // Signed VPN suffixes are sorted. Check complete DNS labels, never substrings.
+    fun matchesSuffix(host: String): Boolean {
+        var candidate = host
+        while ('.' in candidate) {
+            if (entries.binarySearch(candidate) >= 0) return true
+            candidate = candidate.substringAfter('.')
+        }
+        return false
+    }
+}
 internal enum class CatalogKind(val field: String, val filename: String, val cache: String) {
     DOMAINS("domains", "catalog-v1.json", "hydra-domain-catalog"),
     APPS("packages", "apps-v1.json", "hydra-app-catalog"),
+    VPN("vpn_domains", "vpn-v1.json", "hydra-vpn-catalog");
+
+    val byteLimit get() = if (this == VPN) 6 * 1024 * 1024 else catalogEnvelopeLimit
 }
 internal enum class CatalogRefresh { NOT_DUE, IN_PROGRESS, UNCHANGED, UPDATED, FAILED }
 
@@ -70,7 +83,7 @@ private fun bundledApps(text: ByteArray): VerifiedCatalog {
 
 @OptIn(ExperimentalEncodingApi::class)
 internal fun verifyCatalog(envelope: ByteArray, publicKey: ByteArray, kind: CatalogKind = CatalogKind.DOMAINS): VerifiedCatalog {
-    require(envelope.size <= catalogEnvelopeLimit)
+    require(envelope.size <= kind.byteLimit)
     val json = parseObject(envelope)
     require(json.length() == 2)
     val payload = Base64.decode(json.get("payload") as String)
@@ -91,14 +104,16 @@ internal fun verifyCatalog(envelope: ByteArray, publicKey: ByteArray, kind: Cata
     require(version > 0)
     // The field name is signed, preventing cross-use of a valid domain feed as a package list.
     val entries = body.getJSONArray(kind.field)
-    require(entries.length() in 1..20_000)
+    val limit = if (kind == CatalogKind.VPN) 160_000 else 20_000
+    require(entries.length() in 1..limit)
     val unique = linkedSetOf<String>()
     for (i in 0 until entries.length()) {
         val entry = entries.get(i) as String
         val valid = if (kind == CatalogKind.APPS) validPackage(entry) else isCatalogHost(entry)
         require(valid && unique.add(entry)) { "Invalid catalog entry" }
     }
-    return VerifiedCatalog(version, unique.toList(), MessageDigest.getInstance("SHA-256").digest(payload))
+    val result = if (kind == CatalogKind.VPN) unique.sorted() else unique.toList()
+    return VerifiedCatalog(version, result, MessageDigest.getInstance("SHA-256").digest(payload))
 }
 
 internal class HydraCatalogStore(
@@ -112,12 +127,41 @@ internal class HydraCatalogStore(
     private val marker = File(directory, kind.cache + ".lock")
     private val refreshLock get() = locks.getValue(kind)
 
+    private val base by lazy {
+        if (kind == CatalogKind.APPS) bundledApps(builtin) else verifyCatalog(builtin, publicKey, kind)
+    }
+
     fun current(): VerifiedCatalog {
-        val base = if (kind == CatalogKind.APPS) bundledApps(builtin) else verifyCatalog(builtin, publicKey)
         val local = try {
-            cached.inputStream().use { verifyCatalog(it.readCatalogBytes(), publicKey, kind) }
+            cached.inputStream().use { verifyCatalog(it.readCatalogBytes(kind.byteLimit), publicKey, kind) }
         } catch (_: Exception) { null }
         return if (local != null && local.version > base.version) local else base
+    }
+
+    // sing-box watches this private file. Only a verified list of hostnames can reach it.
+    // Serialize the short publication step across the UI and service processes.
+    @Synchronized
+    fun vpnRulePath(): String {
+        require(kind == CatalogKind.VPN)
+        val target = File(cached.parentFile, "hydra-vpn-rules.json")
+        RandomAccessFile(File(cached.parentFile, "hydra-vpn-rules.lock"), "rw").use { file ->
+            file.channel.lock().use {
+                val catalog = current()
+                val tmp = File.createTempFile("vpn-rules-", ".tmp", cached.parentFile)
+                try {
+                    tmp.bufferedWriter().use { writer ->
+                        writer.write("""{"version":3,"rules":[{"domain_suffix":[""")
+                        for ((index, host) in catalog.entries.withIndex()) {
+                            if (index > 0) writer.write(",")
+                            writer.write("\"$host\"")
+                        }
+                        writer.write("]}]}")
+                    }
+                    check(tmp.renameTo(target))
+                } finally { tmp.delete() }
+            }
+        }
+        return target.absolutePath
     }
 
     fun refresh(force: Boolean, now: Long, fetch: () -> ByteArray): CatalogRefresh {

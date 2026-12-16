@@ -21,6 +21,7 @@ install -Dm755 rust/target/aarch64-linux-android/release/libhydra_routing.so mob
 (
     cd engine
     git apply "$root/android/engine-handoff.patch"
+    git apply "$root/android/engine-recovery.patch"
     # Work on the exact dependency verified against the engine's go.sum.
     module=github.com/sagernet/sing-quic
     source_dir=$(go mod download -json "$module" | python3 -c 'import json, sys; print(json.load(sys.stdin)["Dir"])')
@@ -30,6 +31,7 @@ install -Dm755 rust/target/aarch64-linux-android/release/libhydra_routing.so mob
     git -C "$patched_dir" apply "$root/android/sing-quic-handoff.patch"
     go mod edit "-replace=$module=$patched_dir"
     go test ./route ./protocol/hysteria2 -run '^TestMobileHandoff'
+    go test -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestHydraRecovery'
     go test "$module/hysteria2" -run 'Handoff'
     make lib_install
     go run ./cmd/internal/build_libbox -target android -platform android/arm64,android/amd64
@@ -56,7 +58,7 @@ from zipfile import ZipFile
 
 with ZipFile(sys.argv[1]) as apk:
     files = set(apk.namelist())
-    for name in ("catalog-v1.json", "catalog-public-key.der", "apps.txt"):
+    for name in ("catalog-v1.json", "catalog-public-key.der", "apps.txt", "vpn-v1.json"):
         asset = "assets/hydra-routing/" + name
         if apk.read(asset) != (Path("android/overlay") / asset).read_bytes():
             raise SystemExit(f"APK {name} differs from the release source")

@@ -52,10 +52,11 @@ internal class HydraAppDiscovery(private val context: Context) {
         }
     }
 
-    fun scan(): Scan {
+    fun scan(vpnServices: Boolean): Scan {
         val catalog = HydraCatalog.info(context, CatalogKind.APPS)
         val listed = catalog?.entries?.toHashSet() ?: russianApps
         val domains = if (Build.VERSION.SDK_INT >= 31) HydraCatalog.domains(context).toHashSet() else emptySet()
+        val vpn = if (vpnServices && Build.VERSION.SDK_INT >= 31) HydraCatalog.info(context, CatalogKind.VPN) else null
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val visible = pm.queryIntentActivities(launcher, 0).mapTo(hashSetOf()) { it.activityInfo.packageName }
         val matches = pm.getInstalledApplications(0).mapNotNull { app ->
@@ -67,14 +68,22 @@ internal class HydraAppDiscovery(private val context: Context) {
             val states = if (Build.VERSION.SDK_INT >= 31)
                 HydraVerifiedApps.linkStates(context, id) else emptyMap()
             val reason = HydraVerifiedApps.reason(id, label, listed, domains, states,
-                if (id in listed) null else installer(id))
+                if (id in listed) null else installer(id)) { host -> vpn?.matchesSuffix(host) == true }
             Match(id, label, signature, reason)
         }.sortedWith(compareBy<Match> { it.reason.signal }.thenBy { it.label.lowercase() }.thenBy { it.id })
         return Scan(matches, listed.size, catalog?.version ?: 0L)
     }
 
     // User consent is bound to the exact app and signer, never a hint or a future list revision.
-    fun active(policy: HydraSmartPolicy): Set<String> = policy.confirmedExclusions { id ->
-        try { signer(id) } catch (_: RuntimeException) { null }
+    fun active(policy: HydraSmartPolicy): Set<String> {
+        if (policy.mode != "ru" || policy.book.discoveredApps.isEmpty()) return emptySet()
+        val vpn = if (policy.vpnServices && Build.VERSION.SDK_INT >= 31) HydraCatalog.info(context, CatalogKind.VPN) else null
+        return policy.confirmedExclusions { id ->
+            try {
+                if (vpn != null && Build.VERSION.SDK_INT >= 31 &&
+                    HydraVerifiedApps.verifiedHosts(HydraVerifiedApps.linkStates(context, id)).any(vpn::matchesSuffix))
+                    null else signer(id)
+            } catch (_: RuntimeException) { null }
+        }
     }
 }

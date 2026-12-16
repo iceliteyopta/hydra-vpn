@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - 'android/overlay/assets/hydra-routing/apps.txt'
       - '.github/workflows/app-catalog.yml'
+      - '.github/workflows/vpn-services.yml'
       - 'android/catalog/**'
       - '.github/workflows/routing-catalog.yml'
       - 'android/ui-test.*'

@@ -158,6 +158,19 @@ fun main(args: Array<String>) {
         try {
             val realStore = HydraCatalogStore(sandbox, key, shipped)
             val seedApps = HydraCatalogStore(sandbox, key, File(dir, "apps.txt").readBytes(), CatalogKind.APPS)
+            val vpnBytes = File(dir, "vpn-v1.json").readBytes()
+            val vpn = HydraCatalogStore(sandbox, key, vpnBytes, CatalogKind.VPN)
+            val services = vpn.current()
+            check(services.entries.size > 10_000)
+            for (host in listOf("youtube.ru", "music.youtube.com", "api.openai.com", "web.telegram.org",
+                "chatgpt.com", "discord.com", "spotify.com", "claude.ai", "www.instagram.com")) check(services.matchesSuffix(host)) { host }
+            for (host in listOf("habr.com", "assets.habr.com", "habrastorage.org", "shazoo.ru",
+                "gosuslugi.ru", "ru", "openai.com.example", "notyoutube.ru")) check(!services.matchesSuffix(host)) { host }
+            check(runCatching { verifyCatalog(vpnBytes, key, CatalogKind.DOMAINS) }.isFailure)
+            check(runCatching { verifyCatalog(shipped, key, CatalogKind.VPN) }.isFailure)
+            val rules = JSONObject(File(vpn.vpnRulePath()).readText()).getJSONArray("rules")
+            check(rules.length() == 1 && rules.getJSONObject(0).getJSONArray("domain_suffix").length() == services.entries.size)
+            println("Verified ${services.entries.size} signed VPN suffixes, exceptions, subdomains and independent rule file")
             check("ru.rzd.pass" in seedApps.current().entries)
             println("Checked ${seedApps.current().entries.size} bundled app IDs")
             val published = realStore.current()

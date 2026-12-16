@@ -49,7 +49,7 @@ index 08295b0..c4d4235 100644
              tools:targetApi="n">
              <intent-filter>
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 11174c0..d9bc6d2 100644
+index 11174c0..ec8dfec 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 @@ -43,6 +43,9 @@ import kotlinx.coroutines.GlobalScope
@@ -62,7 +62,7 @@ index 11174c0..d9bc6d2 100644
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.runBlocking
  import kotlinx.coroutines.withContext
-@@ -72,13 +75,61 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -72,13 +75,81 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
      }
  
@@ -84,6 +84,7 @@ index 11174c0..d9bc6d2 100644
 +            if (status.value == Status.Started) serviceReload0()
 +        }
 +    }
++    private var serviceCatalogJob: kotlinx.coroutines.Job? = null
 +    private val timeoutRecovery = HydraTimeoutRecovery()
 +    private val recoveryClient = io.nekohasekai.sfa.utils.CommandClient(idleModeScope,
 +        io.nekohasekai.sfa.utils.CommandClient.ConnectionType.Log,
@@ -95,16 +96,30 @@ index 11174c0..d9bc6d2 100644
 +                for (entry in message) {
 +                    val action = timeoutRecovery.record(entry.message, now) ?: continue
 +                    idleModeScope.launch {
-+                        if (status.value != Status.Started || !timeoutRecovery.isCurrent(action)) return@launch
-+                        val group = action.group
-+                        if (group == null) {
-+                            // Recover stalled transports in the running engine, preserving the Android TUN.
-+                            runCatching { commandServer.resetNetwork() }.onFailure { Log.w(TAG, "Network recovery failed", it) }
-+                        } else {
-+                            val client = Libbox.newStandaloneCommandClient()
-+                            try { client.urlTest(group) } catch (e: Exception) { Log.w(TAG, "Path check failed", e) }
-+                            finally { runCatching { client.disconnect() } }
-+                        }
++                        fun current() = status.value == Status.Started && timeoutRecovery.isCurrent(action) &&
++                            service.getSharedPreferences("hydra", 0).getBoolean("recover", true)
++                        if (!current()) return@launch
++                        try {
++                            when (action.kind) {
++                                HydraTimeoutRecovery.Kind.RELAY -> {
++                                    val client = Libbox.newStandaloneCommandClient()
++                                    try { client.urlTest(action.tag) } finally { runCatching { client.disconnect() } }
++                                }
++                                HydraTimeoutRecovery.Kind.DNS -> profileLock.withLock {
++                                    if (current()) commandServer.hydraRefreshResolvers(true)
++                                }
++                                else -> {
++                                    val healthy = commandServer.hydraPathHealthy(action.tag)
++                                    profileLock.withLock {
++                                        if (current()) {
++                                            if (healthy) commandServer.hydraRefreshResolvers(false)
++                                            else commandServer.hydraRepairPath(action.tag)
++                                        }
++                                    }
++                                }
++                            }
++                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
++                        catch (e: Exception) { Log.w(TAG, "Path recovery failed", e) }
 +                    }
 +                }
 +            }
@@ -112,20 +127,25 @@ index 11174c0..d9bc6d2 100644
 +    private fun watchTunnels(runtime: HydraRelays.Runtime) {
 +        val config = try { org.json.JSONObject(runtime.content) } catch (_: org.json.JSONException) { org.json.JSONObject() }
 +        val tags = mutableSetOf<String>()
++        val direct = mutableSetOf<String>()
 +        for (key in listOf("outbounds", "endpoints")) {
 +            val array = config.optJSONArray(key) ?: continue
 +            for (i in 0 until array.length()) {
 +                val item = array.optJSONObject(i) ?: continue
-+                if (item.optString("type") in listOf("direct","block","dns","selector","urltest")) continue
-+                item.optString("tag").takeIf { it.isNotBlank() }?.let { tags.add(it) }
++                val tag = item.optString("tag").takeIf { it.isNotBlank() } ?: continue
++                when (item.optString("type")) {
++                    "direct" -> direct.add(tag)
++                    "block", "dns", "selector", "urltest" -> Unit
++                    else -> tags.add(tag)
++                }
 +            }
 +        }
-+        timeoutRecovery.profileChanged(runtime.owners, tags)
++        timeoutRecovery.profileChanged(runtime.owners, tags, direct)
 +    }
      private val idleModeUpdates = Channel<Boolean>(Channel.UNLIMITED)
  
      init {
-@@ -146,25 +197,13 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -146,25 +217,13 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_starting)
              }
  
@@ -135,7 +155,7 @@ index 11174c0..d9bc6d2 100644
 +                if (service is VPNService) service.updateUnderlyingNetwork(network)
 +            }
  
--            try {
+             try {
 -                commandServer.startOrReloadService(
 -                    content,
 -                    OverrideOptions().apply {
@@ -152,16 +172,14 @@ index 11174c0..d9bc6d2 100644
 -                        }
 -                    },
 -                )
-+            val runtime = try {
 +                startProfile(profile.id, content)
              } catch (e: Exception) {
                  stopAndAlert(Alert.CreateService, e.message)
                  return
-@@ -188,12 +227,43 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -188,12 +247,55 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  notification.show(lastProfileName, R.string.status_started)
              }
              notification.start()
-+            watchTunnels(runtime)
 +            recoveryClient.connect()
          } catch (e: Exception) {
              stopAndAlert(Alert.StartService, e.message)
@@ -170,7 +188,10 @@ index 11174c0..d9bc6d2 100644
      }
  
 +    private suspend fun startProfile(profileId: Long, content: String): HydraRelays.Runtime = profileLock.withLock {
++        serviceCatalogJob?.cancel()
++        timeoutRecovery.profileChanged(emptyMap(), emptySet())
 +        val saved = HydraSmartPrefs.read(service, profileId)
++        val vpnRules = if (saved.mode == "ru" && saved.vpnServices) HydraCatalog.vpnRulePath(service) else null
 +        val regional = saved.mode == "ru" && saved.regionalSites
 +        if (regional) idleModeScope.launch { HydraCatalog.refreshIfDue(service) }
 +        val catalog = if (regional) HydraCatalog.domains(service) else emptyList()
@@ -178,7 +199,7 @@ index 11174c0..d9bc6d2 100644
 +        packageWatcher.watch(if (saved.mode == "ru") active.keys + saved.book.discoveredApps.keys else active.keys)
 +        val policy = HydraSmartPrefs.forVpn(service, saved)
 +        val verified = if (active.isEmpty()) active else HydraVerifiedApps.routes(service).filterKeys { it in active }
-+        val configured = HydraSmartRouting.prepare(content, policy, service.packageName, catalog, verified) {
++        val configured = HydraSmartRouting.prepare(content, policy, service.packageName, catalog, verified, vpnRules) {
 +            service.assets.open("hydra-routing/ru.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
 +        }
 +        val runtime = HydraRelays.prepare(service, profileId, configured)
@@ -195,13 +216,23 @@ index 11174c0..d9bc6d2 100644
 +        }
 +        useProfileRouting = policy.mode == "profile"
 +        commandServer.startOrReloadService(runtime.content, overrides)
++        watchTunnels(runtime)
++        if (vpnRules != null) {
++            serviceCatalogJob = idleModeScope.launch {
++                while (true) {
++                    // refreshIfDue enforces the daily interval and one-hour retry window.
++                    HydraCatalog.refreshIfDue(service, kind = CatalogKind.VPN)
++                    delay(60 * 60_000L)
++                }
++            }
++        }
 +        runtime
 +    }
 +
      override fun serviceStop() {
          notification.close()
          status.postValue(Status.Starting)
-@@ -231,20 +301,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -231,20 +333,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          }
          lastProfileName = profile.name
          try {
@@ -219,12 +250,11 @@ index 11174c0..d9bc6d2 100644
 -                    }
 -                },
 -            )
-+            val runtime = startProfile(profile.id, content)
-+            watchTunnels(runtime)
++            startProfile(profile.id, content)
          } catch (e: Exception) {
              stopAndAlert(Alert.CreateService, e.message)
              return
-@@ -288,6 +346,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -288,6 +377,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      private fun stopService() {
          if (status.value != Status.Started) return
          status.value = Status.Stopping
@@ -232,15 +262,17 @@ index 11174c0..d9bc6d2 100644
          if (receiverRegistered) {
              service.unregisterReceiver(receiver)
              receiverRegistered = false
-@@ -317,6 +376,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -317,6 +407,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      }
  
      private fun closeService() {
++        serviceCatalogJob?.cancel()
++        timeoutRecovery.profileChanged(emptyMap(), emptySet())
 +        packageWatcher.stop()
          runCatching {
              commandServer.closeService()
          }.onFailure {
-@@ -390,6 +450,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -390,6 +483,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      internal fun onBind(): IBinder = binder
  
      internal fun onDestroy() {
@@ -249,7 +281,7 @@ index 11174c0..d9bc6d2 100644
          idleModeUpdates.cancel()
          idleModeScope.cancel()
          binder.close()
-@@ -404,7 +466,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -404,7 +499,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
          val builder =
              NotificationCompat.Builder(service, channel).setShowWhen(false)
                  .setContentTitle(notification.title).setContentText(notification.body)

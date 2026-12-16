@@ -427,6 +427,11 @@ def check_smart_routing():
         check_package_routes(((PROBE, "direct", foreign, "vpn"), (CONTROL, "vpn", domestic, "vpn"),
                               (NEIGHBOR, "direct", foreign, "physical"),
                               (NEUTRAL, "direct", domestic, "vpn"), (NEUTRAL, "vpn", foreign, "vpn"),
+                              (NEUTRAL, "vpn", "music.youtube.ru", "vpn"),
+                              (NEUTRAL, "direct", "habr.com", "vpn"),
+                              (NEUTRAL, "direct", "assets.habr.com", "vpn"),
+                              (NEUTRAL, "direct", "habrastorage.org", "vpn"),
+                              (NEUTRAL, "direct", "cdn.shazoo.ru", "vpn"),
                               (NEUTRAL, "direct", catalog_host), (NEUTRAL, "vpn", "child." + catalog_host)))
         tap(label("Settings"))
         tap(scroll_to("Routing"))
@@ -603,7 +608,7 @@ adb("shell", "am", "start", "-n", PACKAGE + "/io.nekohasekai.sfa.compose.MainAct
 label("Hydra")
 import_link("hysteria2://hydratest@10.0.2.2:8443?alpn=h3&fp=chrome&security=tls&sni=&insecure=1#HydraTest")
 label("HydraTest")
-# Save a real 2.5.9 direct rule. The regional test checks its count after the upgrade.
+# Save a real 2.5.10 direct rule. The regional test checks its count after the upgrade.
 set_routing_mode("Profile rules", "Hydra rules", [("Hydra route probe", "Direct")])
 set_routing_mode("Hydra rules", "Profile rules")
 # Update in place with a real saved profile. Android verifies the signing lineage.
@@ -617,7 +622,7 @@ def installed_code():
 
 
 before = installed_code()
-assert before == 2509, f"Unexpected installed upgrade source versionCode={before}"
+assert before == 2510, f"Unexpected installed upgrade source versionCode={before}"
 # Upgrade the same way as an existing user who already granted Android VPN access.
 adb("shell", "appops", "set", PACKAGE, "ACTIVATE_VPN", "allow")
 check_cellular_fixture()
@@ -780,6 +785,12 @@ tap(scroll_to("Hydra rules"))
 tap(scroll_to("Update domain catalog"))
 domain_count = f"{len(feed['domains'])} domains"
 wait_for(lambda n: domain_count in n.get("text", "") and n.get("package") == PACKAGE)
+tap(scroll_to("Refresh VPN services"))
+with urllib.request.urlopen(feed_url.replace("catalog-v1", "vpn-v1"), timeout=30) as reply:
+    services = json.loads(base64.b64decode(json.load(reply)["payload"]))
+count = f"{len(services['vpn_domains'])} domains"
+wait_for(lambda n: count in n.get("text", "") and n.get("package") == PACKAGE)
+print("Verified signed VPN service list and independent refresh", flush=True)
 tap(label("Cancel"))
 print("Verified Android refresh from the signed public domain feed", flush=True)
 adb("shell", "settings", "put", "global", "http_proxy", ":0")

@@ -14,6 +14,7 @@ data class HydraSmartPolicy(
     val regionalSites: Boolean = true,
     val profileId: Long = 0L,
     val book: HydraRuleBook = HydraRuleBook(),
+    val vpnServices: Boolean = true,
 ) {
     fun androidExclusions(ownPackage: String): Set<String> = outsideApps - vpnApps - directApps - ownPackage
 
@@ -54,6 +55,7 @@ data class HydraSmartPolicy(
         .put("vpnApps", JSONArray(vpnApps.sorted())).put("directApps", JSONArray((directApps - vpnApps).sorted()))
         .put("selectedApps", JSONArray(selectedApps.sorted())).put("outsideApps", JSONArray((outsideApps - vpnApps - directApps).sorted()))
         .put("bypassRussianApps", bypassRussianApps).put("regionalSites", regionalSites)
+        .put("vpnServices", vpnServices)
 
     companion object {
         fun read(data: JSONObject, profileId: Long): HydraSmartPolicy {
@@ -64,7 +66,7 @@ data class HydraSmartPolicy(
             return HydraSmartPolicy(data.getString("mode").also { require(it in setOf("profile", "ru", "selective")) },
                 vpn, direct, apps("selectedApps"), if (data.has("outsideApps")) apps("outsideApps") - vpn - direct else emptySet(),
                 data.optBoolean("bypassRussianApps", false), data.optBoolean("regionalSites", true),
-                profileId, book?.let(HydraRuleBook::read) ?: HydraRuleBook())
+                profileId, book?.let(HydraRuleBook::read) ?: HydraRuleBook(), data.optBoolean("vpnServices", true))
         }
     }
 }
@@ -188,6 +190,7 @@ internal object HydraSmartRouting {
         ownPackage: String,
         catalogHosts: List<String> = emptyList(),
         verifiedHosts: Map<String, Set<String>> = emptyMap(),
+        vpnRuleFile: String? = null,
         loadGeo: () -> JSONObject,
     ): String {
         if (policy.mode == "profile") return original
@@ -227,6 +230,11 @@ internal object HydraSmartRouting {
             }
         }
         val geo = if (regional && policy.regionalSites) loadGeo() else null
+        if (geo != null) {
+            // Match page resources and DNS consistently, even behind a foreign CDN.
+            val suffixes = geo.getJSONArray("domain_suffix")
+            for (host in listOf("habr.com", "habrastorage.org", "shazoo.ru")) suffixes.put(host)
+        }
         if (geo != null && catalogHosts.isNotEmpty()) {
             val exact = geo.getJSONArray("domain")
             val names = (0 until exact.length()).mapTo(linkedSetOf(), exact::getString)
@@ -259,6 +267,13 @@ internal object HydraSmartRouting {
             if (policy.vpnApps.isNotEmpty() || policy.protectedApps().isNotEmpty() || policy.directApps.isNotEmpty() || verifiedHosts.isNotEmpty() ||
                 book.rules.any { it.enabled && it.kind == "package_name" }) route.put("find_process", true)
         }
+        val vpnSet = if (regional && policy.vpnServices && vpnRuleFile != null) {
+            val sets = route.list("rule_set")
+            val tag = freeTag("hydra-vpn-services", routes(sets).keys)
+            sets.put(JSONObject().put("type", "local").put("tag", tag).put("format", "source").put("path", vpnRuleFile))
+            rules.put(rule("rule_set", tag, "outbound", vpn))
+            tag
+        } else null
         if (geo != null) {
             appendVerifiedHosts(rules, verifiedHosts, "outbound", direct)
             appendDomains(rules, geo, "outbound", direct)
@@ -267,14 +282,14 @@ internal object HydraSmartRouting {
             rules.put(rule("ip_cidr", addresses, "outbound", direct))
         }
         route.put("rules", rules).put("final", outbound(book.fallback))
-        configureDns(config, route, policy, geo, vpn, verifiedHosts, book, direct, ::outbound)
+        configureDns(config, route, policy, geo, vpn, verifiedHosts, book, direct, vpnSet, ::outbound)
         return config.toString()
     }
 
     private fun configureDns(
         config: JSONObject, route: JSONObject, policy: HydraSmartPolicy, geo: JSONObject?,
         vpn: String, verifiedHosts: Map<String, Set<String>>, book: HydraRuleBook, direct: String,
-        outbound: (String) -> String,
+        vpnSet: String?, outbound: (String) -> String,
     ) {
         val dns = config.section("dns")
         val servers = dns.list("servers")
@@ -315,6 +330,7 @@ internal object HydraSmartRouting {
         if (policy.mode == "ru") {
             appendAppPolicy(rules, policy, "server", tunnelDns, local)
             appendOrdered(rules, book, route.list("rule_set"), direct, true, ::resolver)
+            if (vpnSet != null) rules.put(rule("rule_set", vpnSet, "server", tunnelDns))
         }
         if (geo != null) {
             appendVerifiedHosts(rules, verifiedHosts, "server", local)

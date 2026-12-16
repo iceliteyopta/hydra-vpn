@@ -1,4 +1,9 @@
 <resources>
+    <string name="hydra_vpn_services">Restricted services via VPN</string>
+    <string name="hydra_vpn_hint">Listed sites and their DNS use the VPN even on Russian IPs. Your rules take priority. Apps outside the VPN are unaffected.</string>
+    <string name="hydra_vpn_catalog">VPN service list</string>
+    <string name="hydra_vpn_refresh">Refresh VPN services</string>
+    <string name="hydra_vpn_updated">Updated. Reconnect for changes to app exclusions.</string>
     <string name="hydra_catalog_version">%1$s · %2$d domains</string>
     <string name="hydra_catalog_refresh">Update domain catalog</string>
     <string name="hydra_catalog_busy">Update in progress.</string>

@@ -73,6 +73,8 @@ fun main() {
     fun smart(id: String, title: String, domains: Map<String, Int>, list: Set<String> = emptySet()) =
         HydraVerifiedApps.reason(id, title, list, emptySet(), domains, "ru.vk.store")
     val verifiedRu = mapOf("news.example.ru" to verified)
+    check(HydraVerifiedApps.reason("ru.local", "Медиа", setOf("ru.local"), emptySet(), verifiedRu, null)
+        { it == "news.example.ru" }.signal == Signal.PROTECTED)
     for (id in protectedClients) {
         val result = smart(id, "Транспорт", verifiedRu, protectedClients.toSet())
         check(result.signal == Signal.PROTECTED && !result.automatic) { id }

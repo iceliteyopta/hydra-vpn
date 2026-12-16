@@ -194,6 +194,9 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
                         HorizontalDivider(Modifier.padding(start = 62.dp), color = HydraBorder)
                         RouteSwitch(stringResource(R.string.hydra_route_off), stringResource(R.string.hydra_route_sites),
                             draft.regionalSites, !busy) { draft = draft.copy(regionalSites = it) }
+                        HorizontalDivider(Modifier.padding(start = 62.dp), color = HydraBorder)
+                        RouteSwitch(stringResource(R.string.hydra_vpn_services), stringResource(R.string.hydra_vpn_hint),
+                            draft.vpnServices, !busy) { draft = draft.copy(vpnServices = it) }
                     }
                 }
             }
@@ -231,6 +234,9 @@ private fun SmartPolicyDialog(initial: HydraSmartPolicy, replacing: Boolean, clo
                         stringResource(R.string.hydra_verified_subtitle), !busy) { showVerified = true }
                 }
                 HydraCatalogControl(autoRefresh = initial.mode == "ru" && initial.regionalSites)
+            }
+            if (draft.mode == "ru" && draft.vpnServices) {
+                HydraCatalogControl(autoRefresh = initial.mode == "ru" && initial.vpnServices, kind = CatalogKind.VPN)
             }
             Text(stringResource(R.string.hydra_smart_next), color = HydraMuted, style = MaterialTheme.typography.bodySmall)
         }

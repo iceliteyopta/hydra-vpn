@@ -1,0 +1,184 @@
+diff --git a/hydra_dns.go b/hydra_dns.go
+new file mode 100644
+index 0000000..e9a6ddd
+--- /dev/null
++++ b/hydra_dns.go
+@@ -0,0 +1,10 @@
++package box
++
++// Refresh only DNS transports and cached records. Network.ResetNetwork would
++// also close every application socket in every outbound.
++func (s *Box) HydraRefreshResolvers(resetTransports bool) {
++	if resetTransports {
++		s.dnsRouter.ResetNetwork()
++	}
++	s.dnsRouter.ClearCache()
++}
+diff --git a/experimental/libbox/hydra_recovery.go b/experimental/libbox/hydra_recovery.go
+new file mode 100644
+index 0000000..eda17ac
+--- /dev/null
++++ b/experimental/libbox/hydra_recovery.go
+@@ -0,0 +1,108 @@
++package libbox
++
++import (
++	"context"
++	"time"
++
++	"github.com/gofrs/uuid/v5"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/trafficcontrol"
++	"github.com/sagernet/sing-box/common/urltest"
++	"github.com/sagernet/sing-box/daemon"
++)
++
++func (s *CommandServer) HydraRefreshResolvers(resetTransports bool) {
++	instance := s.StartedService.Instance()
++	if instance != nil && instance.Box() != nil {
++		instance.Box().HydraRefreshResolvers(resetTransports)
++	}
++}
++
++// Probes are triggered by a burst of timeouts on one known outbound. Never
++// replay a user's request or resolve a failed hostname on a different path.
++func hydraCheck(ctx context.Context, test func(context.Context, string) bool) bool {
++	for _, target := range []string{"https://1.1.1.1/cdn-cgi/trace", "https://8.8.8.8/"} {
++		if ctx.Err() != nil {
++			return true // cancelled checks cannot authorize a reset
++		}
++		checkCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
++		ok := test(checkCtx, target)
++		cancel()
++		if ok {
++			return true
++		}
++	}
++	return ctx.Err() != nil
++}
++
++func hydraSnapshot(manager *trafficcontrol.Manager, tag string) map[uuid.UUID]int64 {
++	previous := make(map[uuid.UUID]int64)
++	if manager != nil {
++		for _, meta := range manager.Connections() {
++			if meta.Outbound == tag {
++				previous[meta.ID] = meta.Download.Load()
++			}
++		}
++	}
++	return previous
++}
++
++func hydraProgress(before, after map[uuid.UUID]int64) bool {
++	for id, received := range after {
++		if received > before[id] {
++			return true
++		}
++	}
++	return false
++}
++
++func hydraOutbound(instance *daemon.Instance, tag string) adapter.Outbound {
++	if instance == nil || instance.Box() == nil || tag == "" {
++		return nil
++	}
++	outbound, _ := instance.Box().Outbound().Outbound(tag)
++	return outbound
++}
++
++func (s *CommandServer) HydraPathHealthy(tag string) bool {
++	instance := s.StartedService.Instance()
++	outbound := hydraOutbound(instance, tag)
++	if outbound == nil {
++		return true
++	}
++	before := hydraSnapshot(instance.TrafficManager(), tag)
++	ok := hydraCheck(s.ctx, func(ctx context.Context, target string) bool {
++		_, err := urltest.URLTest(ctx, target, outbound)
++		return err == nil
++	})
++	return ok || instance != s.StartedService.Instance() || hydraProgress(before, hydraSnapshot(instance.TrafficManager(), tag))
++}
++
++func hydraStalled(meta *trafficcontrol.TrackerMetadata, tag string, now time.Time) bool {
++	return meta.Outbound == tag && now.Sub(meta.CreatedAt) >= 20*time.Second &&
++		meta.Upload.Load() > 0 && meta.Download.Load() == 0
++}
++
++// Called only after both checks fail, no progress was seen and Android has
++// rechecked that the original profile and underlying network are still active.
++func (s *CommandServer) HydraRepairPath(tag string) {
++	instance := s.StartedService.Instance()
++	outbound := hydraOutbound(instance, tag)
++	if outbound == nil {
++		return
++	}
++	if manager := instance.TrafficManager(); manager != nil {
++		now := time.Now()
++		for _, meta := range manager.Connections() {
++			if hydraStalled(meta, tag, now) {
++				if tracker := manager.Connection(meta.ID); tracker != nil && hydraStalled(tracker.Metadata(), tag, now) {
++					_ = tracker.Close()
++				}
++			}
++		}
++	}
++	if listener, ok := outbound.(adapter.InterfaceUpdateListener); ok {
++		listener.InterfaceUpdated(s.ctx)
++	}
++	instance.Box().HydraRefreshResolvers(false)
++}
+diff --git a/experimental/libbox/hydra_recovery_test.go b/experimental/libbox/hydra_recovery_test.go
+new file mode 100644
+index 0000000..3b3d432
+--- /dev/null
++++ b/experimental/libbox/hydra_recovery_test.go
+@@ -0,0 +1,48 @@
++package libbox
++
++import (
++	"context"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/gofrs/uuid/v5"
++	"github.com/sagernet/sing-box/common/trafficcontrol"
++)
++
++func TestHydraRecovery(t *testing.T) {
++	for _, good := range []int{1, 2, 0} {
++		attempts := 0
++		ok := hydraCheck(context.Background(), func(ctx context.Context, target string) bool {
++			attempts++
++			if _, present := ctx.Deadline(); !present {
++				t.Fatal("missing deadline")
++			}
++			return attempts == good
++		})
++		if ok != (good != 0) || attempts > 2 || (good == 1 && attempts != 1) {
++			t.Fatal("bad recovery decision")
++		}
++	}
++	ctx, cancel := context.WithCancel(context.Background())
++	cancel()
++	if !hydraCheck(ctx, func(context.Context, string) bool { t.Fatal("cancelled check"); return false }) {
++		t.Fatal("cancelled reset")
++	}
++	if !hydraProgress(map[uuid.UUID]int64{{1}: 10}, map[uuid.UUID]int64{{1}: 11}) {
++		t.Fatal("missed progress")
++	}
++	now := time.Now()
++	meta := &trafficcontrol.TrackerMetadata{Outbound: "direct", CreatedAt: now.Add(-30 * time.Second), Upload: new(atomic.Int64), Download: new(atomic.Int64)}
++	if hydraStalled(meta, "direct", now) {
++		t.Fatal("idle")
++	}
++	meta.Upload.Store(20)
++	if !hydraStalled(meta, "direct", now) || hydraStalled(meta, "vpn", now) || hydraStalled(meta, "direct", now.Add(-25*time.Second)) {
++		t.Fatal("scope")
++	}
++	meta.Download.Store(1)
++	if hydraStalled(meta, "direct", now) {
++		t.Fatal("live")
++	}
++}

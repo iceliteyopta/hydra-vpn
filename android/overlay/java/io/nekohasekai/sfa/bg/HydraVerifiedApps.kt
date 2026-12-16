@@ -94,10 +94,11 @@ internal object HydraVerifiedApps {
     }
 
     internal fun reason(id: String, label: String, listed: Set<String>, domains: Set<String>,
-                        states: Map<String, Int>, installer: String?): Reason {
+                        states: Map<String, Int>, installer: String?, viaVpn: (String) -> Boolean = { false }): Reason {
         if (protected(id, label, states.keys)) return Reason(Signal.PROTECTED)
-        if (id in listed) return Reason(Signal.LISTED)
         val verified = verifiedHosts(states)
+        if (verified.any(viaVpn)) return Reason(Signal.PROTECTED)
+        if (id in listed) return Reason(Signal.LISTED)
         val regional = regionalHost(verified, domains)
         val hasForeignHost = verified.any { !isRegional(it, domains) }
         if (regional != null) return Reason(if (hasForeignHost) Signal.MIXED else Signal.VERIFIED, regional)

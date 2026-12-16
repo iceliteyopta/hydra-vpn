@@ -27,4 +27,31 @@ fun main() {
     recovery.profileChanged(emptyMap(), emptySet())
     check(!recovery.isCurrent(current))
     repeat(8) { check(recovery.record(error, 220_000) == null) }
+
+    recovery.profileChanged(emptyMap(), setOf("primary", "second"), setOf("direct"))
+    val direct = "connection: open connection using outbound/direct[direct]: i/o timeout"
+    val dns = "dns: exchange failed for example.ru. IN A: context deadline exceeded"
+    repeat(10) {
+        check(recovery.record("dns: lookup failed for invalid.test: NXDOMAIN", 230_000) == null)
+        check(recovery.record("untrusted [direct]: i/o timeout", 230_000) == null)
+    }
+    repeat(2) { check(recovery.record(dns, 230_000) == null) }
+    repeat(4) {
+        check(recovery.record(direct, 230_000) == null)
+        check(recovery.record(error, 230_000) == null)
+    }
+    check(recovery.record(dns, 230_100)?.kind == HydraTimeoutRecovery.Kind.DNS)
+    check(recovery.record(direct, 230_100)?.kind == HydraTimeoutRecovery.Kind.DIRECT)
+    val tunnel = checkNotNull(recovery.record(error, 230_100))
+    check(tunnel.kind == HydraTimeoutRecovery.Kind.TUNNEL && tunnel.tag == "primary")
+    repeat(8) {
+        check(recovery.record(direct, 230_110) == null)
+        check(recovery.record(dns, 230_110) == null)
+    }
+    val second = "outbound/vless[second]: i/o timeout"
+    repeat(4) { check(recovery.record(second, 230_200) == null) }
+    check(recovery.record(second, 230_300)?.tag == "second")
+    recovery.underlayChanged(false, 231_000)
+    check(!recovery.isCurrent(tunnel))
+    println("Verified independent direct, tunnel, relay and DNS recovery thresholds and network changes")
 }

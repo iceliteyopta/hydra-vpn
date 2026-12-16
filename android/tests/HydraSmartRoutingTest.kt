@@ -40,6 +40,28 @@ fun main() {
     val settings = HydraSmartPolicy(mode = "ru", vpnApps = setOf("force.vpn"), directApps = setOf("force.direct", "force.vpn"),
         selectedApps = setOf("selected.one"))
     val ru = prepare(settings)
+    fun withCatalog(policy: HydraSmartPolicy) = JSONObject(HydraSmartRouting.prepare(base, policy, app,
+        vpnRuleFile = "/private/hydra-vpn-rules.json") {
+        JSONObject(File("android/overlay/assets/hydra-routing/ru.json").readText())
+    })
+    val auto = withCatalog(settings.copy(book = HydraRuleBook(
+        rules = listOf(HydraRule.parse("domain", "manual.ru", "direct")), fallback = "direct")))
+    val serviceSet = auto.getJSONObject("route").getJSONArray("rule_set").objects().single()
+    check(serviceSet.getString("type") == "local" && serviceSet.getString("format") == "source")
+    for (field in listOf("dns", "route")) {
+        val ordered = auto.rules(field)
+        val vpnIndex = ordered.indexOfFirst { it.optString("rule_set") == serviceSet.getString("tag") }
+        val localIndex = ordered.indexOfFirst { it.has("domain_suffix") }
+        val manualIndex = ordered.indexOfFirst { it.optJSONArray("domain")?.optString(0) == "manual.ru" }
+        check(manualIndex >= 0 && vpnIndex > manualIndex && localIndex > vpnIndex)
+        check(ordered[localIndex].strings("domain_suffix").containsAll(listOf("habr.com", "habrastorage.org", "shazoo.ru")))
+        if (field == "route") check(ordered[vpnIndex].getString("outbound") == "VPN")
+        else check(ordered[vpnIndex].getString("server") == "hydra-vpn-dns")
+        check(withCatalog(settings.copy(vpnServices = false)).rules(field).none { it.has("rule_set") })
+        check(withCatalog(settings.copy(mode = "selective")).rules(field).none { it.has("rule_set") })
+    }
+    check(!HydraSmartPolicy.read(settings.copy(vpnServices = false).json(), 1).vpnServices)
+    println("VPN service priorities verified for DNS, web, regional defaults, manual overrides and opt-out")
     val direct = "hydra-direct 2"
     for (field in listOf("route", "dns")) {
         val route = field == "route"

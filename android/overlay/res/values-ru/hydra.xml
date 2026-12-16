@@ -50,7 +50,7 @@
     <string name="hydra_find_app">Найти приложение</string>
     <string name="hydra_dns_servers">Изменить DNS-серверы</string>
     <string name="hydra_protect">Обязательный туннель для приложения</string>
-    <string name="hydra_recover">Восстанавливать туннель после повторных тайм-аутов</string>
+    <string name="hydra_recover">Автовосстановление VPN, DNS и прямых соединений</string>
     <string name="hydra_updates">Проверять GitHub при запуске</string>
     <string name="hydra_check">Проверить обновления</string>
     <string name="hydra_new">Доступен новый APK Hydra.</string>

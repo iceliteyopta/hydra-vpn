@@ -46,7 +46,7 @@ internal fun RussianAppDiscovery(initial: HydraSmartPolicy, close: () -> Unit, d
 
     LaunchedEffect(context, attempt) {
         try {
-            suspend fun scan() = withContext(Dispatchers.IO) { HydraAppDiscovery(context).scan() }
+            suspend fun scan() = withContext(Dispatchers.IO) { HydraAppDiscovery(context).scan(initial.vpnServices) }
             results = scan()
             var status = HydraCatalog.refreshIfDue(context, force = attempt > 0, kind = CatalogKind.APPS)
             // The dashboard may already be fetching the same snapshot.
