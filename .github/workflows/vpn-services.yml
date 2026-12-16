@@ -1,0 +1,53 @@
+name: Publish Hydra VPN service domains
+on:
+  schedule:
+    - cron: '19 5 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main, rust-android-port]
+    paths:
+      - 'android/catalog/vpn-services.txt'
+      - 'android/catalog/build_services.py'
+      - 'android/catalog/sign_catalog.py'
+      - '.github/workflows/vpn-services.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-hydra-routing-catalog
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: rust-android-port
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          ref: hydra-routing-data
+          path: feed
+      - name: Validate the community data and local exceptions
+        run: |
+          python3 source/android/catalog/build_services.py --version "$(date +%s)" --output "$RUNNER_TEMP/services.json"
+      - name: Sign VPN domain suffixes
+        env:
+          SIGNING_KEY: ${{ secrets.HYDRA_CATALOG_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/catalog-key.XXXXXX")
+          trap 'rm -- "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          python3 source/android/catalog/sign_catalog.py --vpn "$RUNNER_TEMP/services.json" \
+            --public-key source/android/overlay/assets/hydra-routing/catalog-public-key.der \
+            --private-key "$key" --output feed/vpn-v1.json
+      - name: Publish only the VPN catalog
+        working-directory: feed
+        run: |
+          git add -- vpn-v1.json
+          if git diff --cached --quiet -- vpn-v1.json; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update signed VPN service domains'
+          git push origin HEAD:refs/heads/hydra-routing-data
