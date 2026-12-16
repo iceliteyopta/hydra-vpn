@@ -68,3 +68,11 @@ python3 android/catalog/benchmark.py --apk Hydra-Mobile-2504.apk --engine /path/
 ```
 
 The 600 controls in `controls.tsv` are an independent deterministic sample of Canadian ROR website names. Their source records are separate from the catalog. Recreate them with `review_candidates.py --canadian-controls ror.zip --output controls.tsv`. Obtain new address observations with `resolve_snapshot.py --hosts evidence.tsv --output new-dns.json`. Results can vary by resolver and date.
+
+## VPN service domains
+
+The independent [VPN list](vpn-services.txt) adds domain suffixes to the tunnel. A line beginning with `!` excludes that domain and its children from the imported list. The normal Hydra routing rules then apply. The feed affects traffic and DNS only in Hydra rules mode. Explicit user rules take precedence.
+
+[Re:filter](https://github.com/1andrevich/Re-filter-lists) provides `domains_all.lst` and `community.lst` under the [MIT license](Re-filter-LICENSE.txt). These lists reflect reported restrictions and may contain errors. The publisher checks names against libpsl, filters public suffixes, applies the reviewed overrides and rejects large unexplained changes. A signed revision of `vpn-v1.json` contains only DNS suffixes, with no executable rules or server addresses. Only this feed can supply VPN suffixes. The direct host and Android package catalogs use distinct signed fields.
+
+The scheduled publisher runs on the default branch and reads the Android branch daily. For a local check on Linux with libpsl, run `python3 android/catalog/build_services.py --version 1 --output services.json`. To replay a snapshot, supply both upstream files in a directory with `--sources DIR`.

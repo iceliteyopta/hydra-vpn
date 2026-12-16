@@ -20,7 +20,8 @@ def validate(value, field="domains"):
     if type(value["version"]) is not int or not 0 < value["version"] < 2**63:
         raise ValueError("Invalid catalog version")
     hosts = value[field]
-    if not isinstance(hosts, list) or not 0 < len(hosts) <= 20000 or len(set(hosts)) != len(hosts):
+    limit = 160000 if field == "vpn_domains" else 20000
+    if not isinstance(hosts, list) or not 0 < len(hosts) <= limit or len(set(hosts)) != len(hosts):
         raise ValueError("Invalid catalog entry count or duplicates")
     if field == "packages":
         for package in hosts:
@@ -39,7 +40,7 @@ def validate(value, field="domains"):
 
 
 def open_envelope(envelope, public_key, field="domains"):
-    if len(envelope) > 2 * 1024 * 1024:
+    if len(envelope) > (6 if field == "vpn_domains" else 2) * 1024 * 1024:
         raise ValueError("Catalog exceeds the Android size limit")
     outer = json.loads(envelope)
     content = base64.b64decode(outer["payload"], validate=True)
@@ -59,6 +60,7 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--payload", type=Path)
     source.add_argument("--apps", type=Path)
+    source.add_argument("--vpn", type=Path)
     parser.add_argument("--version", type=int)
     for option in ("public-key", "private-key", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
@@ -71,6 +73,9 @@ def main():
         field = "packages"
         lines = (row.partition("#")[0].strip() for row in args.apps.read_text(encoding="utf-8").splitlines())
         value = {"schema": 1, "version": args.version, field: [row for row in lines if row]}
+    elif args.vpn:
+        field = "vpn_domains"
+        value = json.loads(args.vpn.read_bytes())
     else:
         field = "domains"
         value = json.loads(args.payload.read_bytes())
@@ -78,6 +83,8 @@ def main():
     value[field].sort()
     if args.output.exists():
         old = open_envelope(args.output.read_bytes(), args.public_key, field)
+        if field == "vpn_domains" and not len(old[field]) * .75 <= len(value[field]) <= len(old[field]) * 1.5:
+            raise ValueError("Unexpected change in VPN domain count. Review the upstream source.")
         if sorted(old[field]) == value[field]:
             print(f"Catalog {old['version']} is current ({len(old[field])} {field}).")
             return
